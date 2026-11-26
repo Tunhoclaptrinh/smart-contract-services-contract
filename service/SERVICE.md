@@ -1,4 +1,4 @@
-# Service `service`
+# Service `contract`
 
 Thẻ của service: AI và người đọc tệp này trước khi sửa mã. Chủ service cập nhật nó **trong cùng
 commit** với mã theo luật ở mục 4 của `CLAUDE.md` (CI `pnpm check:docs` nhắc khi quên). Mẫu này nằm
@@ -8,10 +8,11 @@ trong khuôn; `scripts/new-service.sh` điền tên.
 
 | | |
 | --- | --- |
-| Chủ | (tên, tài khoản GitHub) |
-| Cổng mặc định | (xem bảng ở `docs/HE_THONG.md`) |
-| Schema PostgreSQL | `PG_SCHEMA=service` |
-| Gọi qua gateway | `/api/service/...` |
+| Chủ | TV2 (điền tên, tài khoản GitHub) |
+| Cổng mặc định | 3002 (`bootstrapService({ port: 3002 })`; trong compose là 3000) |
+| Database | `contract` (tài khoản `contract`, `infra/postgres-init.sql`), `PG_SCHEMA=contract` |
+| Gọi qua gateway | `/api/v1/templates`, `/api/v1/contracts` (`gateway/routes.json` của repo cha) |
+| Thẻ nhiệm vụ | `docs/nhiem-vu/TV2.md` |
 
 ## Sơ đồ mã
 
@@ -39,6 +40,13 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
+| contract-templates | Mẫu hợp đồng, các giai đoạn mốc theo loại | chưa |
+| contract-drafts | Bản hợp đồng đang soạn, có phiên bản | chưa |
+| milestone-templates | Mốc dự kiến của bản nháp | chưa |
+| comments | Bình luận rà soát | chưa |
+| confirmations | Xác nhận điều khoản của từng bên | chưa |
+
+Bản dự kiến theo `docs/PHAN_TICH_THIET_KE.md` §3; chủ service sửa khi chốt.
 
 ## Endpoint
 
@@ -46,6 +54,16 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 
 | Phương thức, đường dẫn | Quyền | Lỗi nghiệp vụ |
 | --- | --- | --- |
+| `GET /templates` | đã đăng nhập |  |
+| `POST /contracts` | `contracts:create` | 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` |
+| `GET /contracts, GET /contracts/{id}` | thành viên hợp đồng | 404 (BR-A01) |
+| `PATCH /contracts/{id}` | người soạn | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
+| `PUT /contracts/{id}/milestones` | người soạn | 422 BR-A03…A05 |
+| `PUT /contracts/{id}/members` | người soạn | 422 BR-A06, A07 |
+| `POST /contracts/{id}/transitions` | theo hành động | 409 `INVALID_TRANSITION`, `CONFIRMATION_RESET` |
+| `POST /contracts/{id}/comments` | thành viên | 409 khi đã khoá |
+
+Bản dự kiến theo `docs/PHAN_TICH_THIET_KE.md` §6 (chưa làm); `openapi.yaml` là bản chi tiết.
 
 ## Sự kiện
 
