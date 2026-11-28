@@ -553,3 +553,21 @@ test("PUT members: bad duty 400, stale version 409, the supplier 403", async () 
   });
   assert.equal(denied.status, 403);
 });
+
+test("a new type drops duties on milestones the new workflow does not have", async () => {
+  const { data } = await (await create()).json();
+  await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  // GOODS has four milestones, MAINTENANCE three.
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    type: "MAINTENANCE",
+  });
+  assert.equal(res.status, 200);
+  const after = (await res.json()).data;
+  assert.equal(after.milestones.length, 3);
+  const supplierMember = after.members.find((m) => m.userId === "u-supplier");
+  assert.deepEqual(supplierMember.duties, [duty(2, "EXECUTOR")]);
+});

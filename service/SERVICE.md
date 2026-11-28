@@ -122,7 +122,8 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
 - Sửa mốc giữ đúng số mốc và loại mốc của quy trình (mỗi `sequence` một lần, không thêm, không bớt),
   như `checkMilestoneEdits` của mã cũ. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
-  quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn).
+  quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn), và
+  bỏ nhiệm vụ của thành viên trên mốc không còn trong quy trình mới.
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc

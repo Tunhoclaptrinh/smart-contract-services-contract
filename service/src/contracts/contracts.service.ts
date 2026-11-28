@@ -90,6 +90,17 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
   return problems;
 }
 
+/**
+ * Members after the milestones were cut again: a duty on a milestone the new workflow does not
+ * have is dropped. Milestones left without an executor are caught when the draft is sent for
+ * review (BR-A06).
+ */
+const withoutStaleDuties = (members: Member[], sequences: number[]) =>
+  members.map((member) => ({
+    ...member,
+    duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
+  }));
+
 /** Decimal strings are stored with a dot and two decimals ("1000" → "1000.00"). */
 const money = (value: unknown) => {
   const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
@@ -298,6 +309,10 @@ export class ContractsService {
               valueMillion,
               String(terms.startDate),
               String(terms.endDate),
+            ),
+            members: withoutStaleDuties(
+              (row.members ?? []) as Member[],
+              (workflow.stages as Stage[]).map((stage) => stage.sequence),
             ),
           }),
           confirmations: [],
