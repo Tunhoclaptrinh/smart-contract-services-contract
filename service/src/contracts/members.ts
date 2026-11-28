@@ -22,6 +22,8 @@ export const MEMBER_CODES = {
   EXECUTOR_MISSING: "EXECUTOR_MISSING",
   /** BR-A06: a member submitting a document that belongs to the other party. */
   EVENT_WRONG_SIDE: "EVENT_WRONG_SIDE",
+  /** BR-A07: the same person carrying out and approving one milestone. */
+  SOD_CONFLICT: "SOD_CONFLICT",
 } as const;
 
 /**
@@ -96,6 +98,28 @@ export function executorProblems(
     );
     if (!carried)
       problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_MISSING;
+  });
+  return problems;
+}
+
+/**
+ * BR-A07, separation of duties: nobody approves a milestone they carry out, so a person never
+ * signs off their own work.
+ */
+export function sodProblems(members: Member[]): Record<string, string> {
+  const problems: Record<string, string> = {};
+  members.forEach((member, index) => {
+    const executes = new Set(
+      member.duties
+        .filter((duty) => duty.duty === "EXECUTOR")
+        .map((duty) => duty.sequence),
+    );
+    if (
+      member.duties.some(
+        (duty) => duty.duty === "APPROVER" && executes.has(duty.sequence),
+      )
+    )
+      problems[`members.${index}.duties`] = MEMBER_CODES.SOD_CONFLICT;
   });
   return problems;
 }

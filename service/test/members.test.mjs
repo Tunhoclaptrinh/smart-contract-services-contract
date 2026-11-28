@@ -5,6 +5,7 @@ import {
   EVENT_SIDE,
   executorProblems,
   memberProblems,
+  sodProblems,
 } from "../dist/contracts/members.js";
 
 const sequences = [1, 2, 3];
@@ -118,5 +119,21 @@ test("BR-A06: a member only submits documents of their own party", () => {
       milestones,
     ),
     { "members.1.eventTypes": "EVENT_WRONG_SIDE" },
+  );
+});
+
+test("BR-A07: nobody approves a milestone they carry out", () => {
+  assert.deepEqual(
+    sodProblems([
+      member("u-owner", "BUYER", [
+        [1, "EXECUTOR"],
+        [2, "APPROVER"],
+      ]),
+      member("u-legal", "BUYER", [
+        [3, "EXECUTOR"],
+        [3, "APPROVER"],
+      ]),
+    ]),
+    { "members.1.duties": "SOD_CONFLICT" },
   );
 });
