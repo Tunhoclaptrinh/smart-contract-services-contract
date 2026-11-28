@@ -20,7 +20,10 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 
 | Tệp | Làm gì |
 | --- | --- |
-| `main.ts` | Khởi động: `bootstrapService({ module, name, port })` |
+| `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) trước khi nhận request |
+| `templates/seed.ts` | Dữ liệu nạp sẵn: 4 mẫu hợp đồng (thứ tự ký) và 4 quy trình mốc theo loại hợp đồng |
+| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`) |
+| `templates/templates.controller.ts` | `GET /templates` |
 
 ## Sơ đồ luồng
 
@@ -29,9 +32,12 @@ Luồng chính của service (Mermaid). Sửa khi đổi luồng, thêm lời g�
 ```mermaid
 sequenceDiagram
   participant W as Web (qua gateway)
-  participant S as service
-  W->>S: (endpoint)
-  S-->>W: (kết quả)
+  participant S as contract
+  participant D as DB contract
+  Note over S,D: Khởi động: nạp 4 mẫu hợp đồng, 4 quy trình mốc nếu chưa có
+  W->>S: GET /templates (token)
+  S->>D: đọc contract-templates, milestone-templates
+  S-->>W: mẫu đang dùng + quy trình mốc (của OPS và của công ty người gọi)
 ```
 
 ## Dữ liệu sở hữu
@@ -40,9 +46,9 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
-| contract-templates | Mẫu hợp đồng, các giai đoạn mốc theo loại | chưa |
+| contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định (4 mẫu nạp sẵn) | chưa |
 | contract-drafts | Bản hợp đồng đang soạn, có phiên bản | chưa |
-| milestone-templates | Mốc dự kiến của bản nháp | chưa |
+| milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | chưa |
 | comments | Bình luận rà soát | chưa |
 | confirmations | Xác nhận điều khoản của từng bên | chưa |
 
@@ -76,11 +82,24 @@ Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECA
 
 | Tệp cũ | Sang | Trạng thái |
 | --- | --- | --- |
+| `apps/api/src/domain/contract-templates.ts` (`initialContractTemplates`) | `templates/seed.ts` | đã chuyển (dữ liệu mẫu); kiểm mẫu khi quản trị sửa chưa chuyển |
+| `apps/api/src/domain/templates.ts` (`deriveStages`) | `templates/seed.ts` | đã chuyển kết quả: 4 quy trình tính sẵn từ Data Pack |
 
 ## Rà soát nghiệp vụ
 
 Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã xử lý thế nào.
 
+- Quy trình mốc: mã cũ tính các giai đoạn từ `milestones.csv` mỗi lần khởi động; ở đây kết quả
+  được tính một lần và ghi thẳng vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị, như
+  `deriveStages`). Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
+- Ân hạn, phạt, trần ở Data Pack có ở cả hợp đồng và từng mốc; với 220 mốc có phạt, giá trị ở mốc
+  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng như mã cũ.
+
 ## Cải tiến so với CodeCash
 
 Những gì làm khác hoặc tốt hơn bản cũ, và vì sao (dùng cho báo cáo).
+
+- Service không cần Data Pack để chạy: quy trình mốc là dữ liệu nạp sẵn, không đọc CSV lúc khởi
+  động.
+- `GET /templates` chỉ trả quy trình của `OPS` và của chính công ty người gọi, sẵn cho mẫu riêng
+  của doanh nghiệp (N2) mà không lộ mẫu của công ty khác.
