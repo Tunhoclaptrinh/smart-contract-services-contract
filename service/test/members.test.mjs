@@ -1,7 +1,11 @@
 // Members and duties (contracts/members.ts): the list itself, BR-A06, BR-A07.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EVENT_SIDE, memberProblems } from "../dist/contracts/members.js";
+import {
+  EVENT_SIDE,
+  executorProblems,
+  memberProblems,
+} from "../dist/contracts/members.js";
 
 const sequences = [1, 2, 3];
 const member = (userId, party, duties = [], extra = {}) => ({
@@ -77,5 +81,42 @@ test("the editor cannot remove themselves", () => {
   assert.deepEqual(
     memberProblems([member("u-b", "BUYER")], sequences, "u-owner"),
     { members: "INVALID_MEMBER" },
+  );
+});
+
+const milestones = sequences.map((sequence) => ({ sequence }));
+
+test("BR-A06: every milestone has someone carrying it out", () => {
+  const problems = executorProblems(
+    [
+      member("u-owner", "BUYER", [[1, "EXECUTOR"]]),
+      member("u-sup", "SUPPLIER", [
+        [2, "EXECUTOR"],
+        [3, "APPROVER"],
+      ]),
+    ],
+    milestones,
+  );
+  // Milestone 3 only has an approver.
+  assert.deepEqual(problems, { "milestones.2": "EXECUTOR_MISSING" });
+});
+
+test("BR-A06: a member only submits documents of their own party", () => {
+  const all = [
+    [1, "EXECUTOR"],
+    [2, "EXECUTOR"],
+    [3, "EXECUTOR"],
+  ];
+  assert.deepEqual(
+    executorProblems(
+      [
+        member("u-owner", "BUYER", all, { eventTypes: ["ACCEPTANCE"] }),
+        member("u-sup", "SUPPLIER", [], {
+          eventTypes: ["DELIVERY", "UAT_PASSED"],
+        }),
+      ],
+      milestones,
+    ),
+    { "members.1.eventTypes": "EVENT_WRONG_SIDE" },
   );
 });

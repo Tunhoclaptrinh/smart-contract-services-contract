@@ -18,6 +18,10 @@ export interface Member {
 export const MEMBER_CODES = {
   /** A person listed twice, a duty on an unknown milestone or given twice, the editor left out. */
   INVALID: "INVALID_MEMBER",
+  /** BR-A06: a milestone nobody carries out. */
+  EXECUTOR_MISSING: "EXECUTOR_MISSING",
+  /** BR-A06: a member submitting a document that belongs to the other party. */
+  EVENT_WRONG_SIDE: "EVENT_WRONG_SIDE",
 } as const;
 
 /**
@@ -63,5 +67,35 @@ export function memberProblems(
       problems[`members.${index}.duties`] = MEMBER_CODES.INVALID;
   });
   if (!seen.has(editorId)) problems.members = MEMBER_CODES.INVALID;
+  return problems;
+}
+
+/**
+ * BR-A06: every document type belongs to exactly one party, so a member only submits documents of
+ * their own party (`EVENT_SIDE`); and every milestone has at least one person carrying it out.
+ */
+export function executorProblems(
+  members: Member[],
+  milestones: { sequence: number }[],
+): Record<string, string> {
+  const problems: Record<string, string> = {};
+  members.forEach((member, index) => {
+    if (
+      (member.eventTypes ?? []).some(
+        (type) => EVENT_SIDE[type] !== member.party,
+      )
+    )
+      problems[`members.${index}.eventTypes`] = MEMBER_CODES.EVENT_WRONG_SIDE;
+  });
+  milestones.forEach((milestone, index) => {
+    const carried = members.some((member) =>
+      member.duties.some(
+        (duty) =>
+          duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
+      ),
+    );
+    if (!carried)
+      problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_MISSING;
+  });
   return problems;
 }
