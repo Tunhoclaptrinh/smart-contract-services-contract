@@ -1,0 +1,81 @@
+// Members and duties (contracts/members.ts): the list itself, BR-A06, BR-A07.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EVENT_SIDE, memberProblems } from "../dist/contracts/members.js";
+
+const sequences = [1, 2, 3];
+const member = (userId, party, duties = [], extra = {}) => ({
+  userId,
+  party,
+  duties: duties.map(([sequence, duty]) => ({ sequence, duty })),
+  ...extra,
+});
+
+test("every document type belongs to exactly one party", () => {
+  assert.equal(EVENT_SIDE.ACCEPTANCE, "BUYER");
+  assert.equal(EVENT_SIDE.DELIVERY, "SUPPLIER");
+  assert.ok(
+    Object.values(EVENT_SIDE).every((side) =>
+      ["BUYER", "SUPPLIER"].includes(side),
+    ),
+  );
+});
+
+test("a valid member list has no problems", () => {
+  assert.deepEqual(
+    memberProblems(
+      [
+        member("u-owner", "BUYER", [[1, "APPROVER"]]),
+        member("u-sup", "SUPPLIER", [[1, "EXECUTOR"]]),
+      ],
+      sequences,
+      "u-owner",
+    ),
+    {},
+  );
+});
+
+test("a person listed twice, or with an empty id, is refused", () => {
+  assert.deepEqual(
+    memberProblems(
+      [
+        member("u-owner", "BUYER"),
+        member("u-owner", "SUPPLIER"),
+        member(" ", "BUYER"),
+      ],
+      sequences,
+      "u-owner",
+    ),
+    {
+      "members.1.userId": "INVALID_MEMBER",
+      "members.2.userId": "INVALID_MEMBER",
+    },
+  );
+});
+
+test("a duty on an unknown milestone, or given twice, is refused", () => {
+  assert.deepEqual(
+    memberProblems(
+      [
+        member("u-owner", "BUYER", [[9, "EXECUTOR"]]),
+        member("u-b", "BUYER", [
+          [1, "APPROVER"],
+          [1, "APPROVER"],
+        ]),
+      ],
+      sequences,
+      "u-owner",
+    ),
+    {
+      "members.0.duties": "INVALID_MEMBER",
+      "members.1.duties": "INVALID_MEMBER",
+    },
+  );
+});
+
+test("the editor cannot remove themselves", () => {
+  assert.deepEqual(
+    memberProblems([member("u-b", "BUYER")], sequences, "u-owner"),
+    { members: "INVALID_MEMBER" },
+  );
+});
