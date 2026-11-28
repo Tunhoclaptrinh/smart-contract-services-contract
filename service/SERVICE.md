@@ -24,6 +24,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `templates/seed.ts` | Dữ liệu nạp sẵn: 4 mẫu hợp đồng (thứ tự ký) và 4 quy trình mốc theo loại hợp đồng |
 | `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`) |
 | `templates/templates.controller.ts` | `GET /templates` |
+| `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
 
 ## Sơ đồ luồng
 
@@ -89,6 +90,7 @@ Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECA
 | --- | --- | --- |
 | `apps/api/src/domain/contract-templates.ts` (`initialContractTemplates`) | `templates/seed.ts` | đã chuyển (dữ liệu mẫu); kiểm mẫu khi quản trị sửa chưa chuyển |
 | `apps/api/src/domain/templates.ts` (`deriveStages`) | `templates/seed.ts` | đã chuyển kết quả: 4 quy trình tính sẵn từ Data Pack |
+| `apps/api/src/domain/templates.ts` (`shareOf`, `toCents`, `fromCents`, `scheduleDueDates`) | `contracts/schedule.ts` | đã chuyển |
 
 ## Rà soát nghiệp vụ
 
