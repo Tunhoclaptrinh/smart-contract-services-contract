@@ -46,6 +46,22 @@ export class TemplatesService {
     });
   }
 
+  /** An active contract template the caller may draft from, or undefined. */
+  async activeTemplate(actor: Actor, id: string) {
+    return (await this.repo.list(CONTRACT_TEMPLATES)).find(
+      (row) => row.id === id && row.active === true && visibleTo(actor)(row),
+    );
+  }
+
+  /** The shared (OPS) milestone workflow of a contract type, or undefined. */
+  async standardWorkflow(contractType: string) {
+    return (await this.repo.list(MILESTONE_TEMPLATES)).find(
+      (row) =>
+        row.contractType === contractType &&
+        row.organizationId === PLATFORM_ORG,
+    );
+  }
+
   /** Active contract templates and the milestone workflows the caller may draft with. */
   async list(actor: Actor) {
     const [templates, workflows] = await Promise.all([

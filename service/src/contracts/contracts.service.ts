@@ -1,0 +1,285 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  BaseService,
+  draftProblems,
+  Repository,
+  type Actor,
+  type RecordEntity,
+} from "@sc/nest-common";
+import { TemplatesService } from "../templates/templates.service";
+import type { Stage } from "./schedule";
+import { cutMilestones } from "./schedule";
+import {
+  type CreateContractDto,
+  type ListContractsDto,
+  type SignerDto,
+} from "./dto";
+import { CODES, unprocessable } from "./errors";
+
+export const CONTRACT_DRAFTS = "contract-drafts";
+const MAX_SIGNERS = 4;
+
+type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
+type Member = {
+  userId: string;
+  party: "BUYER" | "SUPPLIER";
+  role?: string;
+  duties: { sequence: number; duty: "EXECUTOR" | "APPROVER" }[];
+};
+
+/**
+ * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
+ * (it is sent for review). Anyone else gets 404, so its existence is not revealed.
+ */
+export function canSee(actor: Actor, row: RecordEntity) {
+  const members = (row.members ?? []) as Member[];
+  if (!members.some((member) => member.userId === actor.id)) return false;
+  return actor.organizationId === row.organizationId || row.state !== "DRAFT";
+}
+
+/**
+ * Signers of a draft (CodeCash drafts.ts `signerProblem`): at most four, both parties when there
+ * is more than one, each person once. A draft may have none yet; sending it for review (task 7)
+ * requires at least one.
+ */
+function signerProblems(signers: Signer[] | undefined): Record<string, string> {
+  if (!signers?.length) return {};
+  if (signers.length > MAX_SIGNERS) return { signers: CODES.SIGNER_COUNT };
+  const ids = signers.map((signer) => signer.userId.trim());
+  if (ids.some((id) => !id) || new Set(ids).size !== ids.length)
+    return { signers: CODES.INVALID_SIGNER };
+  const parties = new Set(signers.map((signer) => signer.party));
+  if (signers.length > 1 && parties.size < 2)
+    return { signers: CODES.SIGNERS_BOTH_SIDES };
+  return {};
+}
+
+/** The terms checked on every write: the chassis' draft rules plus signers and the supplier. */
+function termProblems(actor: Actor, terms: Record<string, unknown>) {
+  const problems: Record<string, string> = {
+    ...draftProblems({
+      title: String(terms.title ?? ""),
+      valueMillion: String(terms.valueMillion ?? ""),
+      startDate: String(terms.startDate ?? ""),
+      endDate: String(terms.endDate ?? ""),
+      graceDays: Number(terms.graceDays),
+      penaltyRatePct: String(terms.penaltyRatePct ?? ""),
+      maxPenaltyPct: String(terms.maxPenaltyPct ?? ""),
+      paymentTermDays: terms.paymentTermDays as number | null | undefined,
+      latePaymentRatePct: terms.latePaymentRatePct as string | null | undefined,
+    }),
+    ...signerProblems(terms.signers as Signer[] | undefined),
+  };
+  // The supplier is another company than the buyer drafting the contract.
+  if (terms.supplierId === actor.organizationId)
+    problems.supplierId = CODES.INVALID_SUPPLIER;
+  return problems;
+}
+
+/** Decimal strings are stored with a dot and two decimals ("1000" → "1000.00"). */
+const money = (value: unknown) => {
+  const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
+  return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
+};
+
+@Injectable()
+export class ContractsService {
+  constructor(
+    private readonly repo: Repository,
+    private readonly base: BaseService,
+    private readonly templates: TemplatesService,
+  ) {}
+
+  /** POST /contracts: a draft of the caller's company from an active template (BR-A05 checked). */
+  async create(actor: Actor, input: CreateContractDto) {
+    const template = await this.templates.activeTemplate(
+      actor,
+      input.templateId,
+    );
+    if (!template) throw new ConflictException(CODES.TEMPLATE_UNAVAILABLE);
+    if (template.version !== input.templateVersion)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+
+    // The template fills what the caller left out; the caller may change any of it.
+    const terms = {
+      reviewerId: input.reviewerId ?? null,
+      approvalPolicy: input.approvalPolicy ?? template.approvalPolicy,
+      graceDays: input.graceDays ?? template.graceDays,
+      penaltyRatePct: input.penaltyRatePct ?? template.penaltyRatePct,
+      maxPenaltyPct: input.maxPenaltyPct ?? template.maxPenaltyPct,
+      paymentTermDays: input.paymentTermDays ?? null,
+      latePaymentRatePct: input.latePaymentRatePct ?? null,
+      documentBody: input.documentBody ?? template.documentBody ?? "",
+      signers: input.signers,
+      title: input.title.trim(),
+      type: input.type,
+      supplierId: input.supplierId,
+      valueMillion: input.valueMillion,
+      startDate: input.startDate,
+      endDate: input.endDate,
+    };
+    const problems = termProblems(actor, terms);
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const workflow = await this.templates.standardWorkflow(input.type);
+    if (!workflow) throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
+
+    const now = new Date().toISOString();
+    const year = now.slice(0, 4);
+    const created = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const drafts = tables[CONTRACT_DRAFTS];
+        // D5: a code per buyer company and year, NOVA-2026-0001 style (`<company>-<year>-<n>`).
+        // The highest number so far plus one, so a removed draft never frees its code again.
+        const prefix = `${actor.organizationId}-${year}-`;
+        const next =
+          Math.max(
+            0,
+            ...drafts
+              .map((row) => String(row.code))
+              .filter((code) => code.startsWith(prefix))
+              .map((code) => Number(code.slice(prefix.length)) || 0),
+          ) + 1;
+        const code = `${prefix}${String(next).padStart(4, "0")}`;
+        const valueMillion = money(terms.valueMillion);
+        const record: RecordEntity = {
+          id: code,
+          code,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+          organizationId: actor.organizationId,
+          createdBy: actor.id,
+          // APP is a managed origin (resources.json): the generic /resources CRUD may not edit or
+          // delete the draft, so every change goes through the rules of this service.
+          origin: "APP",
+          state: "DRAFT",
+          ...terms,
+          valueMillion,
+          penaltyRatePct: money(terms.penaltyRatePct),
+          maxPenaltyPct: money(terms.maxPenaltyPct),
+          signers: (terms.signers ?? []).map((signer: SignerDto) => ({
+            party: signer.party,
+            userId: signer.userId.trim(),
+          })),
+          templateId: template.id,
+          templateVersion: template.version,
+          // The template as it is now: later edits of it do not change this draft.
+          templateSnapshot: {
+            id: template.id,
+            version: template.version,
+            name: template.name,
+            documentBody: template.documentBody ?? "",
+          },
+          workflowTemplate: workflow.id,
+          milestones: cutMilestones(
+            workflow.stages as Stage[],
+            valueMillion,
+            terms.startDate,
+            terms.endDate,
+          ),
+          members: [
+            {
+              userId: actor.id,
+              party: "BUYER",
+              role: actor.role,
+              duties: [],
+            },
+          ] satisfies Member[],
+          confirmations: [],
+        };
+        drafts.push(record);
+        return record;
+      },
+      (record) => [
+        this.base.auditRecord("CREATE", CONTRACT_DRAFTS, record.id, actor),
+      ],
+    );
+    return this.view(created);
+  }
+
+  /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
+  async list(actor: Actor, query: ListContractsDto) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const search = query.search?.trim().toLowerCase();
+    const rows = (await this.repo.list(CONTRACT_DRAFTS))
+      .filter((row) => canSee(actor, row))
+      .filter((row) => !query.status || row.state === query.status)
+      .filter(
+        (row) =>
+          !search ||
+          String(row.title).toLowerCase().includes(search) ||
+          String(row.code).toLowerCase().includes(search),
+      )
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return {
+      items: rows
+        .slice((page - 1) * pageSize, page * pageSize)
+        .map((row) => this.summary(row)),
+      total: rows.length,
+      page,
+      pageSize,
+    };
+  }
+
+  /** GET /contracts/{id}: 404 for anyone who may not see it (BR-A01). */
+  async get(actor: Actor, id: string) {
+    return this.view(await this.visible(actor, id));
+  }
+
+  private async visible(actor: Actor, id: string) {
+    const row = (await this.repo.list(CONTRACT_DRAFTS)).find(
+      (item) => item.id === id,
+    );
+    if (!row || !canSee(actor, row))
+      throw new NotFoundException(CODES.NOT_FOUND);
+    return row;
+  }
+
+  private summary(row: RecordEntity) {
+    return {
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      state: row.state,
+      type: row.type,
+      organizationId: row.organizationId,
+      supplierId: row.supplierId,
+      valueMillion: row.valueMillion,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      version: row.version,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  /** The contract as openapi.yaml `Contract` describes it. */
+  private view(row: RecordEntity) {
+    return {
+      ...this.summary(row),
+      templateId: row.templateId,
+      templateVersion: row.templateVersion,
+      templateSnapshot: row.templateSnapshot,
+      workflowTemplate: row.workflowTemplate,
+      reviewerId: row.reviewerId,
+      approvalPolicy: row.approvalPolicy,
+      graceDays: row.graceDays,
+      penaltyRatePct: row.penaltyRatePct,
+      maxPenaltyPct: row.maxPenaltyPct,
+      paymentTermDays: row.paymentTermDays ?? null,
+      latePaymentRatePct: row.latePaymentRatePct ?? null,
+      documentBody: row.documentBody,
+      signers: row.signers ?? [],
+      milestones: row.milestones ?? [],
+      members: row.members ?? [],
+      confirmations: row.confirmations ?? [],
+      createdAt: row.createdAt,
+    };
+  }
+}
