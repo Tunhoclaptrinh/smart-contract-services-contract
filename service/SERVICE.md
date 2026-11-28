@@ -25,10 +25,11 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`) |
 | `templates/templates.controller.ts` | `GET /templates` |
 | `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
+| `contracts/milestones.ts` | Sửa mốc bằng tay: kiểm BR-A03 (tổng 100,00%), BR-A04 (hạn trong thời hạn, không giảm), đủ mốc của quy trình (`milestoneProblems`); áp thay đổi, tính lại tiền (`applyMilestoneEdits`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
-| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản; kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
-| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}` |
+| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones` |
 
 ## Sơ đồ luồng
 
@@ -78,7 +79,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `GET /contracts` | `contracts:read`, thành viên hợp đồng | 400 tham số sai |
 | `GET /contracts/{id}` | thành viên hợp đồng | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
-| `PUT /contracts/{id}/milestones` | `contracts:digitize` | 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `MILESTONE_EDIT_INVALID`, `INVALID_EVENTS`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
+| `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` | 422 `EXECUTOR_MISSING` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `POST /contracts/{id}/transitions` | theo hành động và bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `FORBIDDEN`; 422 `REASON_REQUIRED` |
 | `GET /contracts/{id}/comments` | thành viên | 404 (BR-A01) |
@@ -88,7 +89,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 §4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
-`GET /contracts/{id}`, `PATCH /contracts/{id}`.
+`GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`.
 
 ## Sự kiện
 
@@ -118,6 +119,13 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng như mã cũ.
 - Hạn mốc bảo hành: mã cũ để trống cho đến khi người soạn xác nhận lúc số hoá; ở đây mốc nào
   cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
+- Sửa mốc giữ đúng số mốc và loại mốc của quy trình (mỗi `sequence` một lần, không thêm, không bớt),
+  như `checkMilestoneEdits` của mã cũ. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
+  quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn).
+- BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
+  của hợp đồng, kiểm ở `POST`, `PATCH`.
+- Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc
+  luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".
 - Người ký: bản nháp được phép chưa có người ký; đủ 1–4 người, có cả hai bên được kiểm khi gửi
   rà soát (việc 7). Người ký có thuộc công ty không cần dữ liệu của identity, chưa kiểm.
 - BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi

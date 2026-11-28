@@ -14,10 +14,16 @@ import { TemplatesService } from "../templates/templates.service";
 import type { Stage } from "./schedule";
 import { cutMilestones } from "./schedule";
 import {
+  applyMilestoneEdits,
+  milestoneProblems,
+  type Milestone,
+} from "./milestones";
+import {
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
   type UpdateContractDto,
+  type UpdateMilestonesDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
 
@@ -242,13 +248,7 @@ export class ContractsService {
    * type, period or value cuts the milestones again from the workflow.
    */
   async update(actor: Actor, id: string, input: UpdateContractDto) {
-    const current = await this.visible(actor, id);
-    if (current.organizationId !== actor.organizationId)
-      throw new NotFoundException(CODES.NOT_FOUND);
-    if (!EDITABLE.has(String(current.state)))
-      throw new ConflictException(CODES.LOCKED);
-    if (current.version !== input.version)
-      throw new ConflictException(CODES.VERSION_CONFLICT);
+    const current = await this.editable(actor, id, input.version);
 
     // Only the fields the caller sent: the DTO instance also carries the ones left out, as
     // undefined, which must not erase the stored terms. An explicit null still clears a field.
@@ -310,6 +310,61 @@ export class ContractsService {
       ],
     );
     return this.view(updated);
+  }
+
+  /**
+   * PUT /contracts/{id}/milestones: the buyer corrects the milestones cut from the workflow
+   * (BR-A03 split, BR-A04 dates). Amounts are recomputed; the version rises and the
+   * confirmations are voided (BR-A08), as for any edit of the terms.
+   */
+  async updateMilestones(actor: Actor, id: string, input: UpdateMilestonesDto) {
+    const current = await this.editable(actor, id, input.version);
+    const milestones = (current.milestones ?? []) as Milestone[];
+    const problems = milestoneProblems(milestones, input.milestones, {
+      startDate: String(current.startDate),
+      endDate: String(current.endDate),
+    });
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          milestones: applyMilestoneEdits(
+            milestones,
+            input.milestones,
+            String(row.valueMillion),
+          ),
+          confirmations: [],
+          version: row.version + 1,
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord("UPDATE", CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /**
+   * A draft the caller may edit now: visible to them (else 404, BR-A01), of their company (the
+   * supplier never edits the terms, 404 too), still open (409 CONTRACT_LOCKED) and at the version
+   * they read (409 VERSION_CONFLICT).
+   */
+  private async editable(actor: Actor, id: string, version: number) {
+    const current = await this.visible(actor, id);
+    if (current.organizationId !== actor.organizationId)
+      throw new NotFoundException(CODES.NOT_FOUND);
+    if (!EDITABLE.has(String(current.state)))
+      throw new ConflictException(CODES.LOCKED);
+    if (current.version !== version)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+    return current;
   }
 
   private async visible(actor: Actor, id: string) {

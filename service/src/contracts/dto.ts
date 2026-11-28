@@ -1,7 +1,10 @@
 import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -39,6 +42,21 @@ export const CONTRACT_STATES = [
   "SIGNING",
   "ACTIVE",
   "CANCELLED",
+] as const;
+
+/** Business documents a milestone may require (openapi.yaml `EventType`). */
+export const EVENT_TYPES = [
+  "CONTRACT_SIGNED",
+  "KICKOFF_CONFIRMED",
+  "REQUIREMENTS_APPROVED",
+  "UAT_PASSED",
+  "ACCEPTANCE",
+  "DELIVERY",
+  "INVOICE",
+  "GO_LIVE",
+  "SERVICE_ACTIVATED",
+  "SERVICE_COMPLETED",
+  "WARRANTY_COMPLETED",
 ] as const;
 
 const DECIMAL = /^\d{1,7}(?:[.,]\d{1,2})?$/;
@@ -111,4 +129,34 @@ export class ListContractsDto {
   @Min(1)
   @Max(100)
   pageSize?: number;
+}
+
+/** One milestone of PUT /contracts/{id}/milestones (openapi.yaml `MilestoneInput`). */
+export class MilestoneEditDto {
+  @IsInt() @Min(1) @Max(8) sequence!: number;
+  @IsString() @Matches(DECIMAL) paymentPercent!: string;
+  @IsString() @Matches(ISO_DATE) dueDate!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(6)
+  @ArrayUnique()
+  @IsIn(EVENT_TYPES, { each: true })
+  eventTypes?: string[];
+
+  @IsOptional() @IsBoolean() latePenalty?: boolean;
+  @IsOptional() @IsIn(["CONTRACT", "NONE"]) approval?: "CONTRACT" | "NONE";
+}
+
+/** PUT /contracts/{id}/milestones: every milestone of the workflow, and the version read. */
+export class UpdateMilestonesDto {
+  @IsInt() @Min(1) version!: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneEditDto)
+  milestones!: MilestoneEditDto[];
 }

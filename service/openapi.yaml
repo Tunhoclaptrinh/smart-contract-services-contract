@@ -199,7 +199,11 @@ paths:
                   items: { $ref: "#/components/schemas/MilestoneInput" }
       responses:
         "200": { $ref: "#/components/responses/Contract" }
-        "400": { $ref: "#/components/responses/Invalid" }
+        "400":
+          {
+            $ref: "#/components/responses/Invalid",
+            description: "malformed body, an unknown or repeated document type",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -209,7 +213,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID (BR-A03: shares must total 100.00 and amounts the contract value), MILESTONE_DATES_INVALID (BR-A04: within the period, not decreasing), PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), MILESTONE_EDIT_INVALID (a sequence missing, repeated or unknown), INVALID_EVENTS",
+            description: "PAYMENT_SPLIT_INVALID (BR-A03: shares positive and totalling 100.00), MILESTONE_DATES_INVALID (BR-A04: within the period, not decreasing), MILESTONE_EDIT_INVALID (a sequence missing, repeated or unknown)",
           }
   /contracts/{id}/members:
     parameters:

@@ -5,15 +5,21 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
-import { CreateContractDto, ListContractsDto, UpdateContractDto } from "./dto";
+import {
+  CreateContractDto,
+  ListContractsDto,
+  UpdateContractDto,
+  UpdateMilestonesDto,
+} from "./dto";
 
 /**
  * /contracts (openapi.yaml). Buyer drafters (`contracts:draft-write`: CONTRACT_OWNER,
- * LEGAL_REVIEWER) create and edit; reading needs `contracts:read` and membership (BR-A01).
+ * LEGAL_REVIEWER) create and edit, `contracts:digitize` corrects the milestones; reading needs `contracts:read` and membership (BR-A01).
  */
 @Controller("contracts")
 export class ContractsController {
@@ -45,5 +51,16 @@ export class ContractsController {
     @Body() body: UpdateContractDto,
   ) {
     return this.contracts.update(actor, id, body);
+  }
+
+  // Correcting milestones is digitising the terms (CodeCash: contracts:digitize).
+  @Put(":id/milestones")
+  @RequirePermission("contracts:digitize")
+  updateMilestones(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: UpdateMilestonesDto,
+  ) {
+    return this.contracts.updateMilestones(actor, id, body);
   }
 }

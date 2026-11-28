@@ -340,3 +340,104 @@ test("PATCH needs the version read; an edit raises it and a new type cuts new mi
   });
   assert.equal(outsider.status, 404);
 });
+
+// PUT /contracts/{id}/milestones (task 6): the four GOODS milestones of a fresh draft.
+const goodsEdits = (milestones, changes = {}) =>
+  milestones.map((m) => ({
+    sequence: m.sequence,
+    paymentPercent: m.paymentPercent,
+    dueDate: m.dueDate,
+    ...changes[m.sequence],
+  }));
+
+test("PUT milestones edits shares and dates; amounts recomputed, version raised", async () => {
+  const { data } = await (await create()).json();
+  const res = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
+    version: 1,
+    milestones: goodsEdits(data.milestones, {
+      1: { paymentPercent: "10" },
+      2: { paymentPercent: "50", eventTypes: ["DELIVERY", "INVOICE"] },
+    }),
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.version, 2);
+  assert.deepEqual(
+    after.milestones.map((m) => [m.paymentPercent, m.source]),
+    [
+      ["10.00", "EDITED"],
+      ["50.00", "EDITED"],
+      ["30.00", "WORKFLOW"],
+      ["10.00", "WORKFLOW"],
+    ],
+  );
+  assert.deepEqual(after.milestones[1].eventTypes, ["DELIVERY", "INVOICE"]);
+  assert.equal(
+    after.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n),
+    cents("1234.57"),
+    "amounts still total the value",
+  );
+  assert.deepEqual(after.confirmations, []);
+});
+
+test("PUT milestones: BR-A03 split, BR-A04 dates and a missing milestone are 422", async () => {
+  const { data } = await (await create()).json();
+  const put = (milestones) =>
+    call("PUT", `/contracts/${data.id}/milestones`, owner, {
+      version: 1,
+      milestones,
+    });
+
+  const split = await put(
+    goodsEdits(data.milestones, { 4: { paymentPercent: "9.99" } }),
+  );
+  assert.equal(split.status, 422);
+  assert.equal((await split.json()).code, "PAYMENT_SPLIT_INVALID");
+
+  const late = await put(
+    goodsEdits(data.milestones, { 4: { dueDate: "2027-03-02" } }),
+  );
+  assert.equal(late.status, 422);
+  const lateBody = await late.json();
+  assert.equal(lateBody.code, "MILESTONE_DATES_INVALID");
+  assert.deepEqual(lateBody.errors, [
+    { field: "milestones.3.dueDate", code: "MILESTONE_DATES_INVALID" },
+  ]);
+
+  const missing = await put(goodsEdits(data.milestones).slice(0, 3));
+  assert.equal(missing.status, 422);
+  assert.equal((await missing.json()).code, "MILESTONE_EDIT_INVALID");
+
+  // Nothing was saved by the refused edits.
+  const { data: unchanged } = await (
+    await call("GET", `/contracts/${data.id}`, owner)
+  ).json();
+  assert.equal(unchanged.version, 1);
+  assert.deepEqual(unchanged.milestones, data.milestones);
+});
+
+test("PUT milestones: unknown document 400, stale version 409, other people 404", async () => {
+  const { data } = await (await create()).json();
+  const edits = goodsEdits(data.milestones);
+
+  const unknown = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
+    version: 1,
+    milestones: goodsEdits(data.milestones, { 1: { eventTypes: ["PHOTO"] } }),
+  });
+  assert.equal(unknown.status, 400);
+
+  const stale = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
+    version: 5,
+    milestones: edits,
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  for (const token of [colleague, stranger]) {
+    const res = await call("PUT", `/contracts/${data.id}/milestones`, token, {
+      version: 1,
+      milestones: edits,
+    });
+    assert.equal(res.status, 404);
+  }
+});

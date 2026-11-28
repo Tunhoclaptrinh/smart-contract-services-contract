@@ -5,6 +5,10 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- `PUT /contracts/{id}/milestones`: sửa tỷ lệ, hạn, chứng từ, phạt, duyệt của từng mốc; tổng
+  100,00% (BR-A03), hạn trong thời hạn và không giảm (BR-A04), tiền tính lại luôn bằng giá trị hợp
+  đồng; test `service/test/milestones.test.mjs`, `service/test/contracts.test.mjs`.
+
 - `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`: soạn hợp
   đồng từ mẫu, mốc cắt từ quy trình của loại, chỉ thành viên xem (BR-A01), trần phạt 8% (BR-A05),
   sửa theo phiên bản; test HTTP `service/test/contracts.test.mjs`.
