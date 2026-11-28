@@ -5,6 +5,10 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- `PUT /contracts/{id}/members`: thành viên và nhiệm vụ trên từng mốc; mốc nào cũng có người thực
+  hiện, chứng từ đúng bên (BR-A06), không vừa thực hiện vừa duyệt (BR-A07); test
+  `service/test/members.test.mjs`, `service/test/contracts.test.mjs`.
+
 - `PUT /contracts/{id}/milestones`: sửa tỷ lệ, hạn, chứng từ, phạt, duyệt của từng mốc; tổng
   100,00% (BR-A03), hạn trong thời hạn và không giảm (BR-A04), tiền tính lại luôn bằng giá trị hợp
   đồng; test `service/test/milestones.test.mjs`, `service/test/contracts.test.mjs`.

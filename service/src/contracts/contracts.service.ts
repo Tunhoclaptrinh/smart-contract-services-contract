@@ -19,10 +19,17 @@ import {
   type Milestone,
 } from "./milestones";
 import {
+  executorProblems,
+  memberProblems,
+  sodProblems,
+  type Member,
+} from "./members";
+import {
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
   type UpdateContractDto,
+  type UpdateMembersDto,
   type UpdateMilestonesDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
@@ -33,12 +40,6 @@ const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
 
 type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
-type Member = {
-  userId: string;
-  party: "BUYER" | "SUPPLIER";
-  role?: string;
-  duties: { sequence: number; duty: "EXECUTOR" | "APPROVER" }[];
-};
 
 /**
  * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
@@ -338,6 +339,56 @@ export class ContractsService {
             input.milestones,
             String(row.valueMillion),
           ),
+          confirmations: [],
+          version: row.version + 1,
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord("UPDATE", CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /**
+   * PUT /contracts/{id}/members: the buyer sets who takes part and their duty on each milestone.
+   * Every milestone needs an executor (BR-A06), nobody approves what they carry out (BR-A07).
+   * Supplier members see the contract once it is sent for review (BR-A01).
+   */
+  async updateMembers(actor: Actor, id: string, input: UpdateMembersDto) {
+    const current = await this.editable(actor, id, input.version);
+    const milestones = (current.milestones ?? []) as Milestone[];
+    const members: Member[] = input.members.map((member) => ({
+      userId: member.userId.trim(),
+      party: member.party,
+      ...(member.role && { role: member.role }),
+      duties: member.duties.map((duty) => ({
+        sequence: duty.sequence,
+        duty: duty.duty,
+      })),
+      eventTypes: member.eventTypes ?? [],
+    }));
+    const problems = {
+      ...memberProblems(
+        members,
+        milestones.map((milestone) => milestone.sequence),
+        actor.id,
+      ),
+      ...executorProblems(members, milestones),
+      ...sodProblems(members),
+    };
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          members,
           confirmations: [],
           version: row.version + 1,
           updatedAt: new Date().toISOString(),

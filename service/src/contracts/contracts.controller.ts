@@ -14,6 +14,7 @@ import {
   CreateContractDto,
   ListContractsDto,
   UpdateContractDto,
+  UpdateMembersDto,
   UpdateMilestonesDto,
 } from "./dto";
 
@@ -62,5 +63,15 @@ export class ContractsController {
     @Body() body: UpdateMilestonesDto,
   ) {
     return this.contracts.updateMilestones(actor, id, body);
+  }
+
+  @Put(":id/members")
+  @RequirePermission("contracts:draft-write")
+  updateMembers(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: UpdateMembersDto,
+  ) {
+    return this.contracts.updateMembers(actor, id, body);
   }
 }

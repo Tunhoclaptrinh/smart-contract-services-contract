@@ -28,9 +28,9 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/milestones.ts` | Sửa mốc bằng tay: kiểm BR-A03 (tổng 100,00%), BR-A04 (hạn trong thời hạn, không giảm), đủ mốc của quy trình (`milestoneProblems`); áp thay đổi, tính lại tiền (`applyMilestoneEdits`) |
 | `contracts/members.ts` | Thành viên và nhiệm vụ trên từng mốc: chứng từ thuộc bên nào (`EVENT_SIDE`), kiểm danh sách thành viên (`memberProblems`), BR-A06 mốc nào cũng có người thực hiện, chứng từ đúng bên (`executorProblems`), BR-A07 không vừa thực hiện vừa duyệt một mốc (`sodProblems`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
-| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
-| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones` |
+| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members` |
 
 ## Sơ đồ luồng
 
@@ -81,7 +81,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `GET /contracts/{id}` | thành viên hợp đồng | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
-| `PUT /contracts/{id}/members` | `contracts:draft-write` | 422 `EXECUTOR_MISSING` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
+| `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `POST /contracts/{id}/transitions` | theo hành động và bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `FORBIDDEN`; 422 `REASON_REQUIRED` |
 | `GET /contracts/{id}/comments` | thành viên | 404 (BR-A01) |
 | `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
@@ -90,7 +90,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 §4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
-`GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`.
+`GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`.
 
 ## Sự kiện
 
@@ -127,6 +127,13 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc
   luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".
+- Thành viên gán nhiệm vụ theo từng người (`userId`), chưa theo chức vụ; đã báo nhóm trưởng. Gói
+  hợp đồng v1 cũng ghi thành viên theo người.
+- BR-A06 "mỗi loại chứng từ thuộc đúng một bên": bên của từng loại lấy từ policy của engine cũ
+  (`AUTHORITY`, `case4_btc.json`); thêm mã `EVENT_WRONG_SIDE` (thiết kế chỉ có `EXECUTOR_MISSING`)
+  để web báo đúng lỗi.
+- Chưa kiểm người được gán có thuộc đúng công ty, vì contract không gọi identity (TV2.md); người
+  ký có là thành viên không sẽ kiểm khi gửi rà soát (việc 7).
 - Người ký: bản nháp được phép chưa có người ký; đủ 1–4 người, có cả hai bên được kiểm khi gửi
   rà soát (việc 7). Người ký có thuộc công ty không cần dữ liệu của identity, chưa kiểm.
 - BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi
