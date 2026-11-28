@@ -1,11 +1,19 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
-import { CreateContractDto, ListContractsDto } from "./dto";
+import { CreateContractDto, ListContractsDto, UpdateContractDto } from "./dto";
 
 /**
  * /contracts (openapi.yaml). Buyer drafters (`contracts:draft-write`: CONTRACT_OWNER,
- * LEGAL_REVIEWER) create; reading needs `contracts:read` and membership (BR-A01).
+ * LEGAL_REVIEWER) create and edit; reading needs `contracts:read` and membership (BR-A01).
  */
 @Controller("contracts")
 export class ContractsController {
@@ -27,5 +35,15 @@ export class ContractsController {
   @RequirePermission("contracts:read")
   get(@CurrentUser() actor: Actor, @Param("id") id: string) {
     return this.contracts.get(actor, id);
+  }
+
+  @Patch(":id")
+  @RequirePermission("contracts:draft-write")
+  update(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: UpdateContractDto,
+  ) {
+    return this.contracts.update(actor, id, body);
   }
 }

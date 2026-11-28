@@ -17,10 +17,13 @@ import {
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
+  type UpdateContractDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
+/** States in which the terms may still change (PHAN_TICH_THIET_KE.md §5.1). */
+const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
 
 type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
@@ -231,6 +234,82 @@ export class ContractsService {
   /** GET /contracts/{id}: 404 for anyone who may not see it (BR-A01). */
   async get(actor: Actor, id: string) {
     return this.view(await this.visible(actor, id));
+  }
+
+  /**
+   * PATCH /contracts/{id}: the buyer edits the terms while they are open. The version must be the
+   * one read; an accepted edit raises it and voids the confirmations given so far (BR-A08). A new
+   * type, period or value cuts the milestones again from the workflow.
+   */
+  async update(actor: Actor, id: string, input: UpdateContractDto) {
+    const current = await this.visible(actor, id);
+    if (current.organizationId !== actor.organizationId)
+      throw new NotFoundException(CODES.NOT_FOUND);
+    if (!EDITABLE.has(String(current.state)))
+      throw new ConflictException(CODES.LOCKED);
+    if (current.version !== input.version)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+
+    // Only the fields the caller sent: the DTO instance also carries the ones left out, as
+    // undefined, which must not erase the stored terms. An explicit null still clears a field.
+    const { version: _read, ...sent } = input;
+    const changes = Object.fromEntries(
+      Object.entries(sent).filter(([, value]) => value !== undefined),
+    ) as Omit<UpdateContractDto, "version">;
+    const terms: Record<string, unknown> = { ...current, ...changes };
+    const problems = termProblems(actor, terms);
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const recut =
+      changes.type !== undefined ||
+      changes.startDate !== undefined ||
+      changes.endDate !== undefined ||
+      changes.valueMillion !== undefined;
+    const workflow = recut
+      ? await this.templates.standardWorkflow(String(terms.type))
+      : undefined;
+    if (recut && !workflow)
+      throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        // Checked again inside the transaction: another edit may have landed meanwhile.
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        const valueMillion = money(terms.valueMillion);
+        Object.assign(row, changes, {
+          title: String(terms.title).trim(),
+          valueMillion,
+          penaltyRatePct: money(terms.penaltyRatePct),
+          maxPenaltyPct: money(terms.maxPenaltyPct),
+          ...(changes.signers && {
+            signers: changes.signers.map((signer) => ({
+              party: signer.party,
+              userId: signer.userId.trim(),
+            })),
+          }),
+          ...(workflow && {
+            workflowTemplate: workflow.id,
+            milestones: cutMilestones(
+              workflow.stages as Stage[],
+              valueMillion,
+              String(terms.startDate),
+              String(terms.endDate),
+            ),
+          }),
+          confirmations: [],
+          version: row.version + 1,
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord("UPDATE", CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
   }
 
   private async visible(actor: Actor, id: string) {

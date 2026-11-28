@@ -1,5 +1,5 @@
 // /contracts over HTTP on the built service (TV2 task 5): create from a template, BR-A01
-// visibility, BR-A05 legal cap, signers, and milestone cutting.
+// visibility, BR-A05 legal cap, signers, optimistic versions and milestone cutting.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -278,4 +278,65 @@ test("the generic /resources CRUD cannot edit or delete a draft (managed origin)
     await call("GET", `/contracts/${data.id}`, owner)
   ).json();
   assert.equal(still.data.title, "Cung cấp máy tính");
+});
+
+test("PATCH changes only the fields sent; the others and the milestones stay", async () => {
+  const { data } = await (await create({ graceDays: 7 })).json();
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    title: "Chỉ đổi tên",
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.title, "Chỉ đổi tên");
+  assert.equal(after.version, 2);
+  for (const key of [
+    "graceDays",
+    "valueMillion",
+    "startDate",
+    "endDate",
+    "maxPenaltyPct",
+    "templateSnapshot",
+    "milestones",
+  ])
+    assert.deepEqual(after[key], data[key], key);
+});
+
+test("PATCH needs the version read; an edit raises it and a new type cuts new milestones", async () => {
+  const { data } = await (await create()).json();
+  const stale = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 9,
+    title: "Đổi tên",
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    type: "SOFTWARE_IMPLEMENTATION",
+    valueMillion: "2000",
+  });
+  assert.equal(edited.status, 200);
+  const after = (await edited.json()).data;
+  assert.equal(after.version, 2);
+  assert.equal(after.valueMillion, "2000.00");
+  assert.equal(after.workflowTemplate, "WF_SOFTWARE_5STAGE");
+  assert.equal(after.milestones.length, 5);
+  assert.equal(
+    after.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n),
+    cents("2000.00"),
+  );
+
+  const capped = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    maxPenaltyPct: "9",
+  });
+  assert.equal(capped.status, 422);
+  assert.equal((await capped.json()).code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+
+  const outsider = await call("PATCH", `/contracts/${data.id}`, colleague, {
+    version: 2,
+    title: "Không phải thành viên",
+  });
+  assert.equal(outsider.status, 404);
 });

@@ -26,9 +26,9 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `templates/templates.controller.ts` | `GET /templates` |
 | `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
-| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, lọc danh sách |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
-| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}` |
+| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản; kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}` |
 
 ## Sơ đồ luồng
 
@@ -48,6 +48,9 @@ sequenceDiagram
   Note over S: kiểm điều khoản (trần 8%, ngày, người ký); chép mẫu (templateSnapshot); cắt mốc
   S->>D: ghi contract-drafts (DRAFT, version 1) + nhật ký CREATE
   S-->>W: 201 hợp đồng
+  W->>S: PATCH /contracts/{id} (version đã đọc)
+  S->>D: ghi version + 1, xoá xác nhận, cắt lại mốc nếu đổi loại/thời hạn/giá trị
+  S-->>W: 200 / 409 VERSION_CONFLICT / 422
 ```
 
 ## Dữ liệu sở hữu
@@ -85,7 +88,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 §4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
-`GET /contracts/{id}`.
+`GET /contracts/{id}`, `PATCH /contracts/{id}`.
 
 ## Sự kiện
 
@@ -102,7 +105,7 @@ Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECA
 | `apps/api/src/domain/templates.ts` (`deriveStages`) | `templates/seed.ts` | đã chuyển kết quả: 4 quy trình tính sẵn từ Data Pack |
 | `apps/api/src/domain/templates.ts` (`shareOf`, `toCents`, `fromCents`, `scheduleDueDates`) | `contracts/schedule.ts` | đã chuyển |
 | `apps/api/src/domain/contract-templates.ts` (`templateSnapshot`) | `contracts/contracts.service.ts` (`create`) | đã chuyển: `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT` |
-| `apps/api/src/domain/drafts.ts` (lưu bản nháp, `signerProblem`, cắt mốc) | `contracts/contracts.service.ts` | một phần: tạo, xem; mốc, thành viên, chuyển trạng thái ở việc 6–7 |
+| `apps/api/src/domain/drafts.ts` (lưu bản nháp, `signerProblem`, cắt mốc) | `contracts/contracts.service.ts` | một phần: tạo, xem, sửa; mốc, thành viên, chuyển trạng thái ở việc 6–7 |
 
 ## Rà soát nghiệp vụ
 
@@ -135,4 +138,6 @@ Những gì làm khác hoặc tốt hơn bản cũ, và vì sao (dùng cho báo 
 - `GET /templates` chỉ trả quy trình của `OPS` và của chính công ty người gọi, sẵn cho mẫu riêng
   của doanh nghiệp (N2) mà không lộ mẫu của công ty khác.
 - Tổng tiền các mốc luôn đúng bằng giá trị hợp đồng: mốc cuối nhận phần dư sau khi làm tròn.
+- Sửa hợp đồng kiểm `version` hai lần (trước và trong giao dịch), hai người sửa cùng lúc thì người
+  sau nhận 409 thay vì ghi đè; mỗi lần sửa xoá các xác nhận đã có (BR-A08).
 - Lỗi điều khoản trả 422 kèm mọi trường sai một lần (`errors[]`), form đánh dấu được hết.

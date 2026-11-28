@@ -90,6 +90,17 @@ export class CreateContractDto extends ContractTermsDto {
   @IsString() @Matches(ISO_DATE) endDate!: string;
 }
 
+/** PATCH /contracts/{id}: any term, plus the version the caller read. */
+export class UpdateContractDto extends ContractTermsDto {
+  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(250) title?: string;
+  @IsOptional() @IsIn(CONTRACT_TYPES) type?: ContractType;
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) supplierId?: string;
+  @IsOptional() @IsString() @Matches(DECIMAL) valueMillion?: string;
+  @IsOptional() @IsString() @Matches(ISO_DATE) startDate?: string;
+  @IsOptional() @IsString() @Matches(ISO_DATE) endDate?: string;
+}
+
 export class ListContractsDto {
   @IsOptional() @IsIn(CONTRACT_STATES) status?: string;
   @IsOptional() @IsString() @MaxLength(100) search?: string;
