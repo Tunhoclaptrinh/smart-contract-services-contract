@@ -5,6 +5,9 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Lãi chậm trả (P2, Điều 306): bản nháp mới đề xuất 30 ngày, 10,00%/năm; `null` cả hai thì không
+  có; lãi suất chuẩn hoá hai chữ số; test `service/test/contracts.test.mjs`.
+
 - Hồ sơ pháp lý theo loại hợp đồng (P1): `legalProfile` trên hợp đồng, trần phạt BR-A05 theo hồ sơ
   (thương mại 8%, Điều 301); test `service/test/legal.test.mjs`, `service/test/contracts.test.mjs`.
 

@@ -45,3 +45,14 @@ export function penaltyCapProblems(
     ? { maxPenaltyPct: "PENALTY_OVER_LEGAL_CAP" }
     : {};
 }
+
+/**
+ * P2, late payment (Luật Thương mại 2005, Điều 306): what a new draft proposes when the drafter
+ * states no payment terms (CodeCash late-payment.ts). Payment (TV5) computes the interest; the
+ * rate is a placeholder the parties change, Điều 306 points to the market rate for overdue debt.
+ */
+export const DEFAULT_PAYMENT_TERMS = {
+  paymentTermDays: 30,
+  latePaymentRatePct: "10.00",
+  basis: "Luật Thương mại 2005, Điều 306",
+} as const;

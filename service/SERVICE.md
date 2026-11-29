@@ -144,6 +144,10 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   lưu ở `legalProfile` của hợp đồng (gói hợp đồng v1 có trường này), đổi loại thì cập nhật lại.
   Hồ sơ dân sự (cảnh báo, không chặn) hay xây dựng vốn nhà nước (12%) chưa làm, vì chưa có loại
   hợp đồng nào dùng.
+- P2, lãi chậm trả (Điều 306): hợp đồng chỉ giữ điều khoản (`paymentTermDays`, `latePaymentRatePct`
+  mỗi năm), payment (TV5) tính lãi. Bản nháp mới đề xuất 30 ngày, 10,00%/năm như mã cũ
+  (`late-payment.ts`); gửi `null` cả hai thì hợp đồng không có điều khoản này. Lãi suất được chuẩn
+  hoá hai chữ số thập phân (`"7.5"` → `"7.50"`).
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc

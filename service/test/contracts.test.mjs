@@ -157,6 +157,37 @@ test("P1: the legal profile comes from the type; its cap of exactly 8.00 is allo
   assert.equal((await over.json()).code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
 });
 
+test("P2: a new draft proposes 30 days and 10.00% a year; null states none", async () => {
+  const proposed = (await (await create()).json()).data;
+  assert.equal(proposed.paymentTermDays, 30);
+  assert.equal(proposed.latePaymentRatePct, "10.00");
+
+  const none = (
+    await (
+      await create({ paymentTermDays: null, latePaymentRatePct: null })
+    ).json()
+  ).data;
+  assert.equal(none.paymentTermDays, null);
+  assert.equal(none.latePaymentRatePct, null);
+
+  const agreed = await call("PATCH", `/contracts/${none.id}`, owner, {
+    version: 1,
+    paymentTermDays: 45,
+    latePaymentRatePct: "7.5",
+  });
+  const after = (await agreed.json()).data;
+  assert.deepEqual(
+    [after.paymentTermDays, after.latePaymentRatePct],
+    [45, "7.50"],
+  );
+
+  const half = await create({ paymentTermDays: 15 });
+  assert.equal(half.status, 422);
+  assert.deepEqual((await half.json()).errors, [
+    { field: "latePaymentRatePct", code: "PAYMENT_TERMS_INCOMPLETE" },
+  ]);
+});
+
 test("a rate without a cap, or an end before the start, is 422 with every problem", async () => {
   const res = await create({
     penaltyRatePct: "0.10",

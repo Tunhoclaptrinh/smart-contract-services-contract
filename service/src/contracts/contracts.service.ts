@@ -31,7 +31,11 @@ import {
   type Party,
 } from "./members";
 import { transitionEvents } from "./events";
-import { legalProfileOf, penaltyCapProblems } from "./legal";
+import {
+  DEFAULT_PAYMENT_TERMS,
+  legalProfileOf,
+  penaltyCapProblems,
+} from "./legal";
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
@@ -160,6 +164,9 @@ const money = (value: unknown) => {
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
 };
 
+const optionalMoney = (value: unknown) =>
+  value === null || value === undefined || value === "" ? null : money(value);
+
 @Injectable()
 export class ContractsService {
   constructor(
@@ -185,8 +192,17 @@ export class ContractsService {
       graceDays: input.graceDays ?? template.graceDays,
       penaltyRatePct: input.penaltyRatePct ?? template.penaltyRatePct,
       maxPenaltyPct: input.maxPenaltyPct ?? template.maxPenaltyPct,
-      paymentTermDays: input.paymentTermDays ?? null,
-      latePaymentRatePct: input.latePaymentRatePct ?? null,
+      // P2: left out together, the defaults are proposed; null states no payment terms.
+      ...(input.paymentTermDays === undefined &&
+      input.latePaymentRatePct === undefined
+        ? {
+            paymentTermDays: DEFAULT_PAYMENT_TERMS.paymentTermDays,
+            latePaymentRatePct: DEFAULT_PAYMENT_TERMS.latePaymentRatePct,
+          }
+        : {
+            paymentTermDays: input.paymentTermDays ?? null,
+            latePaymentRatePct: input.latePaymentRatePct ?? null,
+          }),
       documentBody: input.documentBody ?? template.documentBody ?? "",
       signers: input.signers,
       title: input.title.trim(),
@@ -238,6 +254,7 @@ export class ContractsService {
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           signers: (terms.signers ?? []).map((signer: SignerDto) => ({
             party: signer.party,
             userId: signer.userId.trim(),
@@ -350,6 +367,7 @@ export class ContractsService {
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           ...(changes.signers && {
             signers: changes.signers.map((signer) => ({
               party: signer.party,

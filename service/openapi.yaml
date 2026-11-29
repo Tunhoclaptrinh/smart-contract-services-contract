@@ -578,7 +578,7 @@ components:
         latePaymentRatePct:
           {
             type: [string, "null"],
-            description: "per year, 0–100; set together with paymentTermDays",
+            description: "per year, 0–100; set together with paymentTermDays (late payment, Luật Thương mại 2005, Điều 306). POST: both left out → 30 days, 10.00 proposed; both null → no payment terms",
           }
         documentBody: { type: string, maxLength: 50000 }
         signers:
