@@ -789,3 +789,19 @@ test("LOCK needs a member who signs or runs the session", async () => {
   assert.equal((await move(data.id, stranger, "LOCK", 2)).status, 404);
   assert.equal((await move(data.id, finance, "LOCK", 2)).status, 200);
 });
+
+test("BR-A01: a draft cancelled before review stays hidden from the supplier", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "CANCEL", 2, "Không cần nữa");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    404,
+  );
+  // Once sent for review, the supplier keeps seeing it even after a cancel.
+  const sent = await readyDraft();
+  await move(sent.id, owner, "SUBMIT_REVIEW", 2);
+  await move(sent.id, owner, "CANCEL", 2);
+  const res = await call("GET", `/contracts/${sent.id}`, supplier);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.state, "CANCELLED");
+});

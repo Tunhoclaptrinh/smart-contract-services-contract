@@ -151,6 +151,8 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   token riêng giữa service. Cần chốt với TV3.
 - Gửi rà soát kiểm lại toàn bộ (mốc, nhiệm vụ, 1–4 người ký) vì bản nháp được lưu dở; người ký phải
   là thành viên đúng bên (mã cũ không kiểm).
+- BR-A01: bên bán thấy hợp đồng từ lần gửi rà soát đầu (`sentForReview`), không dựa vào `state`:
+  bản nháp bị huỷ trước khi gửi có `state` CANCELLED nhưng bên bán chưa từng được xem.
 - BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi
   `org`); ở đây chỉ thành viên hợp đồng xem được, như `PHAN_TICH_THIET_KE.md` §4.
 - Cần nhóm trưởng xem: `packages/contracts` (phần nền) cho CONTRACT_OWNER, LEGAL_REVIEWER đọc và

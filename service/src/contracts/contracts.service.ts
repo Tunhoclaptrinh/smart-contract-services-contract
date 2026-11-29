@@ -59,13 +59,16 @@ const staleCode = (action: Action) =>
   action === "CONFIRM" ? CODES.CONFIRMATION_RESET : CODES.VERSION_CONFLICT;
 
 /**
- * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
- * (it is sent for review). Anyone else gets 404, so its existence is not revealed.
+ * BR-A01: only members see a contract, and the supplier's members only once it was sent for
+ * review (`sentForReview`, kept after a cancel; a draft cancelled before review stays the buyer's).
+ * Anyone else gets 404, so its existence is not revealed.
  */
 export function canSee(actor: Actor, row: RecordEntity) {
   const members = (row.members ?? []) as Member[];
   if (!members.some((member) => member.userId === actor.id)) return false;
-  return actor.organizationId === row.organizationId || row.state !== "DRAFT";
+  return (
+    actor.organizationId === row.organizationId || row.sentForReview === true
+  );
 }
 
 /**
