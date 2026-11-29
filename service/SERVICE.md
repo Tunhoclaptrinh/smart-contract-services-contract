@@ -27,6 +27,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
 | `contracts/milestones.ts` | Sửa mốc bằng tay: kiểm BR-A03 (tổng 100,00%), BR-A04 (hạn trong thời hạn, không giảm), đủ mốc của quy trình (`milestoneProblems`); áp thay đổi, tính lại tiền (`applyMilestoneEdits`) |
 | `contracts/members.ts` | Thành viên và nhiệm vụ trên từng mốc: chứng từ thuộc bên nào (`EVENT_SIDE`), kiểm danh sách thành viên (`memberProblems`), BR-A06 mốc nào cũng có người thực hiện, chứng từ đúng bên (`executorProblems`), BR-A07 không vừa thực hiện vừa duyệt một mốc (`sodProblems`) |
+| `contracts/transitions.ts` | Máy trạng thái hợp đồng (BR-A02): bảng (trạng thái, hành động) được phép, ai làm (`TRANSITIONS`), `canTransition`, `actionsFrom` cho nút trên web |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên |
 | `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
