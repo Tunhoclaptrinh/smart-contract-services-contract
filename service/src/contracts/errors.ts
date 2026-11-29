@@ -22,6 +22,8 @@ export const CODES = {
   INVALID_TRANSITION: "INVALID_TRANSITION",
   /** The caller's party or role may not take the action (same code as the chassis' guard). */
   FORBIDDEN: "PERMISSION_DENIED",
+  /** REQUEST_CHANGES without saying what to change. */
+  REASON_REQUIRED: "REASON_REQUIRED",
 } as const;
 
 /** Codes of the chassis' draftProblems renamed to this service's set. */

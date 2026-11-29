@@ -84,7 +84,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
-| `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
+| `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
 | `GET /contracts/{id}/comments` | thành viên | 404 (BR-A01) |
 | `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
 
@@ -93,7 +93,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
 `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`
-(`SUBMIT_REVIEW`, `CANCEL`).
+(`SUBMIT_REVIEW`, `REQUEST_CHANGES`, `CANCEL`).
 
 ## Sự kiện
 

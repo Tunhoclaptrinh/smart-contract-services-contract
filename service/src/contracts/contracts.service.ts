@@ -446,7 +446,7 @@ export class ContractsService {
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)
       throw new ConflictException(CODES.VERSION_CONFLICT);
-    const changes = this.transitionChanges(current, input);
+    const changes = this.transitionChanges(actor, current, input);
 
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
@@ -489,9 +489,11 @@ export class ContractsService {
    * Throws 422 when the contract is not ready for the step.
    */
   private transitionChanges(
+    actor: Actor,
     current: RecordEntity,
     input: TransitionDto,
   ): (row: RecordEntity) => Record<string, unknown> {
+    const reason = input.reason?.trim() || null;
     switch (input.action) {
       case "SUBMIT_REVIEW": {
         const problems = reviewProblems({
@@ -510,11 +512,21 @@ export class ContractsService {
           confirmations: [],
         });
       }
-      case "CANCEL":
+      case "REQUEST_CHANGES": {
+        if (!reason) throw unprocessable({ reason: CODES.REASON_REQUIRED });
+        // The buyer edits again; the confirmations of this round are void.
         return () => ({
-          state: TRANSITIONS.CANCEL.to,
-          cancelReason: input.reason?.trim() || null,
+          state: TRANSITIONS.REQUEST_CHANGES.to,
+          changeRequest: {
+            userId: actor.id,
+            reason,
+            requestedAt: new Date().toISOString(),
+          },
+          confirmations: [],
         });
+      }
+      case "CANCEL":
+        return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
       default:
         throw new ConflictException(CODES.INVALID_TRANSITION);
     }
@@ -582,6 +594,7 @@ export class ContractsService {
       milestones: row.milestones ?? [],
       members: row.members ?? [],
       confirmations: row.confirmations ?? [],
+      changeRequest: row.changeRequest ?? null,
       cancelReason: row.cancelReason ?? null,
       createdAt: row.createdAt,
     };

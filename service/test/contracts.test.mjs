@@ -660,3 +660,38 @@ test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays c
   assert.equal(again.status, 409);
   assert.equal((await again.json()).code, "INVALID_TRANSITION");
 });
+
+test("REQUEST_CHANGES: the supplier with a reason; the buyer edits and sends again", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+
+  const ownSide = await move(data.id, owner, "REQUEST_CHANGES", 2, "Sửa hạn");
+  assert.equal(ownSide.status, 403);
+  const noReason = await move(data.id, supplier, "REQUEST_CHANGES", 2, "  ");
+  assert.equal(noReason.status, 422);
+  assert.deepEqual((await noReason.json()).errors, [
+    { field: "reason", code: "REASON_REQUIRED" },
+  ]);
+
+  const res = await move(
+    data.id,
+    supplier,
+    "REQUEST_CHANGES",
+    2,
+    "Dời hạn giao hàng",
+  );
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.state, "CHANGES_REQUESTED");
+  assert.equal(after.changeRequest.reason, "Dời hạn giao hàng");
+  assert.equal(after.changeRequest.userId, "u-supplier");
+
+  const edit = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    title: "Cung cấp máy tính (sửa)",
+  });
+  assert.equal(edit.status, 200);
+  const resent = await move(data.id, owner, "SUBMIT_REVIEW", 3);
+  assert.equal(resent.status, 200);
+  assert.equal((await resent.json()).data.state, "IN_REVIEW");
+});

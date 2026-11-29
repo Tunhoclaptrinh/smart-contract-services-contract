@@ -730,6 +730,14 @@ components:
               type: array
               description: Confirmations of the current version only
               items: { $ref: "#/components/schemas/Confirmation" }
+            changeRequest:
+              type: object
+              nullable: true
+              description: "the last REQUEST_CHANGES of the supplier"
+              properties:
+                userId: { type: string }
+                reason: { type: string }
+                requestedAt: { type: string, format: date-time }
             cancelReason:
               {
                 type: string,
