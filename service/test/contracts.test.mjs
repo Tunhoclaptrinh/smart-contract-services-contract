@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -851,4 +851,36 @@ test("comments: empty text 400, closed once agreed (409 CONTRACT_LOCKED)", async
   const closed = await add("Còn một ý");
   assert.equal(closed.status, 409);
   assert.equal((await closed.json()).code, "CONTRACT_LOCKED");
+});
+
+// Outbox (task 9): events are written with the step, for the relay to publish.
+const outboxOf = (contractId) =>
+  (JSON.parse(readFileSync(join(dataDir, "records.json"), "utf8")).outbox ?? [])
+    .map((row) => row.event)
+    .filter((event) => event.subject.id === contractId);
+
+test("SUBMIT_REVIEW writes contract.review_requested to the outbox", async () => {
+  const data = await readyDraft();
+  assert.deepEqual(outboxOf(data.id), [], "a draft publishes nothing");
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  const events = outboxOf(data.id);
+  assert.deepEqual(
+    events.map((e) => [e.type, e.source, e.organizationId, e.data]),
+    [
+      [
+        "contract.review_requested",
+        "contract",
+        "B010",
+        { contractId: data.id, partyId: "S015" },
+      ],
+    ],
+  );
+  assert.equal(events[0].actor.id, "u-owner");
+});
+
+test("a refused step writes no event", async () => {
+  const { data } = await (await create({ signers })).json();
+  const res = await move(data.id, owner, "SUBMIT_REVIEW", 1);
+  assert.equal(res.status, 422);
+  assert.deepEqual(outboxOf(data.id), []);
 });

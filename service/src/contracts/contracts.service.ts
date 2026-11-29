@@ -9,6 +9,8 @@ import {
   BaseService,
   can,
   draftProblems,
+  enqueue,
+  OUTBOX,
   Repository,
   type Actor,
   type RecordEntity,
@@ -28,6 +30,7 @@ import {
   type Member,
   type Party,
 } from "./members";
+import { transitionEvents } from "./events";
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
@@ -471,8 +474,9 @@ export class ContractsService {
       throw new ConflictException(staleCode(input.action));
     const changes = this.transitionChanges(actor, current, input);
 
+    // The outbox is written in the same transaction: the event exists if and only if the step does.
     const updated = await this.repo.transact(
-      [CONTRACT_DRAFTS],
+      [CONTRACT_DRAFTS, OUTBOX],
       (tables) => {
         const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
         // Another step or edit may have landed since the checks above.
@@ -483,6 +487,8 @@ export class ContractsService {
         Object.assign(row, changes(row), {
           updatedAt: new Date().toISOString(),
         });
+        for (const event of transitionEvents(row, String(current.state), actor))
+          enqueue(tables, event);
         return row;
       },
       (row) => [

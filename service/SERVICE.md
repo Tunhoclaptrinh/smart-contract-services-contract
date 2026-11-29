@@ -56,6 +56,14 @@ sequenceDiagram
   W->>S: PATCH /contracts/{id} (version đã đọc)
   S->>D: ghi version + 1, xoá xác nhận, cắt lại mốc nếu đổi loại/thời hạn/giá trị
   S-->>W: 200 / 409 VERSION_CONFLICT / 422
+  W->>S: POST /contracts/{id}/transitions SUBMIT_REVIEW (bên mua)
+  Note over S: kiểm lại mốc, nhiệm vụ, người ký (reviewProblems)
+  S->>D: một giao dịch: state IN_REVIEW + outbox contract.review_requested + nhật ký
+  W->>S: CONFIRM (mỗi bên, cùng version)
+  S->>D: đủ hai bên: state AGREED + outbox contract.agreed
+  participant B as bus
+  D-->>B: OutboxRelay đẩy outbox lên bus (khi có BUS_URL) → audit
+  Note over S: signing (TV3) gọi LOCK, UNLOCK, ACTIVATE bằng token người ký
 ```
 
 ## Dữ liệu sở hữu
@@ -101,7 +109,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 | Phát | Nhận |
 | --- | --- |
 | `contract.review_requested` `{ contractId, partyId }` (gửi rà soát, `partyId` là bên bán được mời rà soát) → audit | không nhận sự kiện nào; signing đọc `GET /contracts/{id}` |
-| `contract.agreed` `{ contractId }` (hai bên xác nhận, IN_REVIEW → AGREED) → audit, signing | |
+| `contract.agreed` `{ contractId }` (hai bên xác nhận, IN_REVIEW → AGREED) → audit (`events.json`; signing nghe được nếu cần) | |
 
 ## Nguồn CodeCash
 
@@ -154,6 +162,9 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   token riêng giữa service. Cần chốt với TV3.
 - Gửi rà soát kiểm lại toàn bộ (mốc, nhiệm vụ, 1–4 người ký) vì bản nháp được lưu dở; người ký phải
   là thành viên đúng bên (mã cũ không kiểm).
+- Sự kiện ghi vào `outbox` trong cùng giao dịch với bước chuyển: bước bị từ chối thì không có sự
+  kiện, ghi xong mà relay chưa đẩy thì lần sau đẩy tiếp. `UNLOCK` (SIGNING → AGREED) không phát lại
+  `contract.agreed` vì đó là bù trừ của signing; `contract.activated` do signing phát.
 - BR-A01: bên bán thấy hợp đồng từ lần gửi rà soát đầu (`sentForReview`), không dựa vào `state`:
   bản nháp bị huỷ trước khi gửi có `state` CANCELLED nhưng bên bán chưa từng được xem.
 - BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi

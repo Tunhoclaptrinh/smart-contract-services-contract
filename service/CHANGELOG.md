@@ -5,6 +5,9 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Phát `contract.review_requested` (gửi rà soát) và `contract.agreed` (hai bên xác nhận) qua outbox,
+  cùng giao dịch với bước chuyển; test `service/test/events.test.mjs`, `service/test/contracts.test.mjs`.
+
 - `GET`, `POST /contracts/{id}/comments`: bình luận rà soát của thành viên, chỉ thêm, đóng từ AGREED;
   test `service/test/contracts.test.mjs`.
 
