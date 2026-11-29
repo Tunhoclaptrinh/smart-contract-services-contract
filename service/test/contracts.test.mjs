@@ -884,3 +884,24 @@ test("a refused step writes no event", async () => {
   assert.equal(res.status, 422);
   assert.deepEqual(outboxOf(data.id), []);
 });
+
+test("the last CONFIRM writes contract.agreed once; UNLOCK writes nothing", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  assert.deepEqual(
+    outboxOf(data.id).map((e) => e.type),
+    ["contract.review_requested"],
+    "one party is not an agreement",
+  );
+  await move(data.id, supplier, "CONFIRM", 2);
+  await move(data.id, owner, "LOCK", 2);
+  await move(data.id, owner, "UNLOCK", 2);
+  const events = outboxOf(data.id);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["contract.review_requested", "contract.agreed"],
+  );
+  assert.deepEqual(events[1].data, { contractId: data.id });
+  assert.equal(events[1].actor.id, "u-supplier");
+});
