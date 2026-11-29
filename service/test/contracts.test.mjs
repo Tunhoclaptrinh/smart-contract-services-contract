@@ -571,3 +571,92 @@ test("a new type drops duties on milestones the new workflow does not have", asy
   const supplierMember = after.members.find((m) => m.userId === "u-supplier");
   assert.deepEqual(supplierMember.duties, [duty(2, "EXECUTOR")]);
 });
+
+// POST /contracts/{id}/transitions (task 7): the state machine over HTTP.
+const finance = actor("u-finance", "FINANCE_APPROVER", "B010");
+const signers = [
+  { party: "BUYER", userId: "u-owner" },
+  { party: "SUPPLIER", userId: "u-supplier" },
+];
+/** A draft with members, duties and signers: ready to be sent for review, at version 2. */
+const readyDraft = async (members = team()) => {
+  const { data } = await (await create({ signers })).json();
+  const res = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members,
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  return (await res.json()).data;
+};
+const move = (id, token, action, version, reason) =>
+  call("POST", `/contracts/${id}/transitions`, token, {
+    action,
+    version,
+    ...(reason !== undefined && { reason }),
+  });
+
+test("SUBMIT_REVIEW sends a ready draft: IN_REVIEW, the supplier sees it, the terms lock", async () => {
+  const data = await readyDraft();
+  const res = await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.state, "IN_REVIEW");
+  assert.equal(after.version, 2, "a transition keeps the version");
+
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    200,
+  );
+  const edit = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    title: "Đổi tên",
+  });
+  assert.equal(edit.status, 409);
+  assert.equal((await edit.json()).code, "CONTRACT_LOCKED");
+
+  const again = await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, "INVALID_TRANSITION");
+});
+
+test("SUBMIT_REVIEW: an unready draft 422, a member without draft rights 403", async () => {
+  // No duties yet and the supplier signer is not a member.
+  const { data } = await (await create({ signers })).json();
+  const unready = await move(data.id, owner, "SUBMIT_REVIEW", 1);
+  assert.equal(unready.status, 422);
+  const body = await unready.json();
+  assert.ok(body.errors.some((e) => e.code === "EXECUTOR_MISSING"));
+  assert.ok(
+    body.errors.some(
+      (e) => e.field === "signers.1.userId" && e.code === "INVALID_SIGNER",
+    ),
+  );
+
+  const withFinance = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+  ];
+  const ready = await readyDraft(withFinance);
+  const denied = await move(ready.id, finance, "SUBMIT_REVIEW", 2);
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "PERMISSION_DENIED");
+  const stranger404 = await move(ready.id, stranger, "SUBMIT_REVIEW", 2);
+  assert.equal(stranger404.status, 404);
+});
+
+test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays cancelled", async () => {
+  const { data } = await (await create()).json();
+  const stale = await move(data.id, owner, "CANCEL", 9);
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  const res = await move(data.id, owner, "CANCEL", 1, "  Đổi nhà cung cấp ");
+  assert.equal(res.status, 200);
+  const after = (await res.json()).data;
+  assert.equal(after.state, "CANCELLED");
+  assert.equal(after.cancelReason, "Đổi nhà cung cấp");
+
+  const again = await move(data.id, owner, "SUBMIT_REVIEW", 1);
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, "INVALID_TRANSITION");
+});

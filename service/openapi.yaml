@@ -276,6 +276,7 @@ paths:
         confirmed that version (BR-A08); CANCEL DRAFT|IN_REVIEW|CHANGES_REQUESTED|AGREED →
         CANCELLED (buyer); LOCK AGREED → SIGNING, UNLOCK SIGNING → AGREED (compensation) and
         ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
+        A transition keeps `version` (it changes the state, not the terms).
         Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
         through the outbox.
       requestBody:
@@ -300,7 +301,7 @@ paths:
         "403":
           {
             $ref: "#/components/responses/Problem",
-            description: "FORBIDDEN (action not allowed to the caller's party or role)",
+            description: "PERMISSION_DENIED (action not allowed to the caller's party or role)",
           }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
@@ -311,7 +312,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, SOD_CONFLICT (checked again on SUBMIT_REVIEW), REASON_REQUIRED",
+            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), REASON_REQUIRED",
           }
   /contracts/{id}/comments:
     parameters:
@@ -729,6 +730,12 @@ components:
               type: array
               description: Confirmations of the current version only
               items: { $ref: "#/components/schemas/Confirmation" }
+            cancelReason:
+              {
+                type: string,
+                nullable: true,
+                description: "reason given with CANCEL",
+              }
             createdAt: { type: string, format: date-time }
   responses:
     Contract:

@@ -1,10 +1,12 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import {
   BaseService,
+  can,
   draftProblems,
   Repository,
   type Actor,
@@ -23,11 +25,15 @@ import {
   memberProblems,
   sodProblems,
   type Member,
+  type Party,
 } from "./members";
+import { reviewProblems } from "./review";
+import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
+  type TransitionDto,
   type UpdateContractDto,
   type UpdateMembersDto,
   type UpdateMilestonesDto,
@@ -49,6 +55,16 @@ export function canSee(actor: Actor, row: RecordEntity) {
   const members = (row.members ?? []) as Member[];
   if (!members.some((member) => member.userId === actor.id)) return false;
   return actor.organizationId === row.organizationId || row.state !== "DRAFT";
+}
+
+/**
+ * The party the caller acts for, from their company (never from what the client sends): the
+ * buyer's or the supplier's, none for anyone else.
+ */
+function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
+  if (actor.organizationId === row.organizationId) return "BUYER";
+  if (actor.organizationId === row.supplierId) return "SUPPLIER";
+  return undefined;
 }
 
 /**
@@ -418,6 +434,93 @@ export class ContractsService {
   }
 
   /**
+   * POST /contracts/{id}/transitions: one step of the state machine (BR-A02). The caller must see
+   * the contract (404), be of the party the action belongs to (403), take an action open from the
+   * state (409 INVALID_TRANSITION) and act on the version they read (409 VERSION_CONFLICT). A
+   * transition changes the state, not the terms, so the version stays.
+   */
+  async transition(actor: Actor, id: string, input: TransitionDto) {
+    const current = await this.visible(actor, id);
+    this.authorize(actor, current, input.action);
+    if (!canTransition(String(current.state), input.action))
+      throw new ConflictException(CODES.INVALID_TRANSITION);
+    if (current.version !== input.version)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+    const changes = this.transitionChanges(current, input);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        // Another step or edit may have landed since the checks above.
+        if (!row || row.state !== current.state)
+          throw new ConflictException(CODES.INVALID_TRANSITION);
+        if (row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, changes(row), {
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord(input.action, CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /** 403 unless the caller is of the party the action belongs to (`TRANSITIONS[action].by`). */
+  private authorize(actor: Actor, row: RecordEntity, action: Action) {
+    const party = partyOf(actor, row);
+    const by = TRANSITIONS[action].by;
+    const allowed =
+      by === "BUYER"
+        ? party === "BUYER" && can(actor.role, "contracts:draft-write")
+        : by === "SUPPLIER"
+          ? party === "SUPPLIER"
+          : by === "MEMBER"
+            ? party !== undefined
+            : false;
+    if (!allowed) throw new ForbiddenException(CODES.FORBIDDEN);
+  }
+
+  /**
+   * What an action writes, checked before the transaction and applied to the row inside it.
+   * Throws 422 when the contract is not ready for the step.
+   */
+  private transitionChanges(
+    current: RecordEntity,
+    input: TransitionDto,
+  ): (row: RecordEntity) => Record<string, unknown> {
+    switch (input.action) {
+      case "SUBMIT_REVIEW": {
+        const problems = reviewProblems({
+          startDate: String(current.startDate),
+          endDate: String(current.endDate),
+          milestones: (current.milestones ?? []) as Milestone[],
+          members: (current.members ?? []) as Member[],
+          signers: (current.signers ?? []) as Signer[],
+        });
+        if (Object.keys(problems).length) throw unprocessable(problems);
+        // The supplier's members see the contract from now on (BR-A01); a new round of review
+        // starts with no confirmation.
+        return () => ({
+          state: TRANSITIONS.SUBMIT_REVIEW.to,
+          sentForReview: true,
+          confirmations: [],
+        });
+      }
+      case "CANCEL":
+        return () => ({
+          state: TRANSITIONS.CANCEL.to,
+          cancelReason: input.reason?.trim() || null,
+        });
+      default:
+        throw new ConflictException(CODES.INVALID_TRANSITION);
+    }
+  }
+
+  /**
    * A draft the caller may edit now: visible to them (else 404, BR-A01), of their company (the
    * supplier never edits the terms, 404 too), still open (409 CONTRACT_LOCKED) and at the version
    * they read (409 VERSION_CONFLICT).
@@ -479,6 +582,7 @@ export class ContractsService {
       milestones: row.milestones ?? [],
       members: row.members ?? [],
       confirmations: row.confirmations ?? [],
+      cancelReason: row.cancelReason ?? null,
       createdAt: row.createdAt,
     };
   }

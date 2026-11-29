@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -13,6 +14,7 @@ import { ContractsService } from "./contracts.service";
 import {
   CreateContractDto,
   ListContractsDto,
+  TransitionDto,
   UpdateContractDto,
   UpdateMembersDto,
   UpdateMilestonesDto,
@@ -73,5 +75,17 @@ export class ContractsController {
     @Body() body: UpdateMembersDto,
   ) {
     return this.contracts.updateMembers(actor, id, body);
+  }
+
+  // Who may take each action is checked by the service (party, role); reading is the floor.
+  @Post(":id/transitions")
+  @HttpCode(200)
+  @RequirePermission("contracts:read")
+  transition(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: TransitionDto,
+  ) {
+    return this.contracts.transition(actor, id, body);
   }
 }

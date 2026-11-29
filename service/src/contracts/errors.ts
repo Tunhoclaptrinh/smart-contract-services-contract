@@ -18,6 +18,10 @@ export const CODES = {
   INVALID_SIGNER: "INVALID_SIGNER",
   INVALID_SUPPLIER: "INVALID_SUPPLIER",
   WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
+  /** BR-A02: the action is not open from the contract's state. */
+  INVALID_TRANSITION: "INVALID_TRANSITION",
+  /** The caller's party or role may not take the action (same code as the chassis' guard). */
+  FORBIDDEN: "PERMISSION_DENIED",
 } as const;
 
 /** Codes of the chassis' draftProblems renamed to this service's set. */

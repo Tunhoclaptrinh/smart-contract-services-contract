@@ -16,6 +16,7 @@ import {
   Min,
   ValidateNested,
 } from "class-validator";
+import { ACTIONS, type Action } from "./transitions";
 
 /**
  * Request bodies of /contracts (first layer: shape, openapi.yaml). ContractsService checks the
@@ -196,4 +197,11 @@ export class UpdateMilestonesDto {
   @ValidateNested({ each: true })
   @Type(() => MilestoneEditDto)
   milestones!: MilestoneEditDto[];
+}
+
+/** POST /contracts/{id}/transitions: the action, the version acted on, an optional reason. */
+export class TransitionDto {
+  @IsIn(ACTIONS) action!: Action;
+  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
