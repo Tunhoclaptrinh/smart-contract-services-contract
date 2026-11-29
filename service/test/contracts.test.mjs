@@ -805,3 +805,50 @@ test("BR-A01: a draft cancelled before review stays hidden from the supplier", a
   assert.equal(res.status, 200);
   assert.equal((await res.json()).data.state, "CANCELLED");
 });
+
+// GET, POST /contracts/{id}/comments (task 7): the review thread.
+test("members comment while the terms are discussed, oldest first", async () => {
+  const data = await readyDraft();
+  const add = (token, text) =>
+    call("POST", `/contracts/${data.id}/comments`, token, { text });
+
+  const first = await add(owner, " Mời bên bán xem điều khoản ");
+  assert.equal(first.status, 201);
+  const comment = (await first.json()).data;
+  assert.equal(comment.text, "Mời bên bán xem điều khoản");
+  assert.equal(comment.party, "BUYER");
+
+  // A draft not yet sent: the supplier does not see it, nor its thread (BR-A01).
+  assert.equal((await add(supplier, "Chào")).status, 404);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal((await add(supplier, "Đã nhận")).status, 201);
+
+  const res = await call("GET", `/contracts/${data.id}/comments`, supplier);
+  assert.equal(res.status, 200);
+  const thread = (await res.json()).data;
+  assert.deepEqual(
+    thread.map((c) => [c.userId, c.party]),
+    [
+      ["u-owner", "BUYER"],
+      ["u-supplier", "SUPPLIER"],
+    ],
+  );
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}/comments`, stranger)).status,
+    404,
+  );
+});
+
+test("comments: empty text 400, closed once agreed (409 CONTRACT_LOCKED)", async () => {
+  const data = await readyDraft();
+  const add = (text) =>
+    call("POST", `/contracts/${data.id}/comments`, owner, { text });
+  assert.equal((await add("   ")).status, 400);
+
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  const closed = await add("Còn một ý");
+  assert.equal(closed.status, 409);
+  assert.equal((await closed.json()).code, "CONTRACT_LOCKED");
+});

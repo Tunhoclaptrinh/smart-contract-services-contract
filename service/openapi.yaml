@@ -356,6 +356,11 @@ paths:
                   - properties:
                       { data: { $ref: "#/components/schemas/Comment" } }
         "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (a member of neither the buyer's nor the supplier's company)",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {

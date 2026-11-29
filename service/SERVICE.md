@@ -30,8 +30,8 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/transitions.ts` | Máy trạng thái hợp đồng (BR-A02): bảng (trạng thái, hành động) được phép, ai làm (`TRANSITIONS`), `canTransition`, `actionsFrom` cho nút trên web |
 | `contracts/review.ts` | Điều kiện gửi rà soát (`reviewProblems`): kiểm lại mốc (BR-A03, BR-A04), nhiệm vụ (BR-A06, BR-A07), 1–4 người ký và người ký là thành viên đúng bên |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
-| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
 | `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members` |
 
 ## Sơ đồ luồng
@@ -66,7 +66,7 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 | contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định (4 mẫu nạp sẵn) | chưa |
 | contract-drafts | Hợp đồng từ lúc soạn: điều khoản, `state`, `version`, `templateSnapshot`, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
 | milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
-| comments | Bình luận rà soát | chưa |
+| comments | Bình luận rà soát, mỗi bình luận một bản ghi (`contractId`, `userId`, `party`, `text`), chỉ thêm | không, cố ý: khai báo thì CRUD chung `/resources/comments` cho đọc bình luận mọi hợp đồng, bỏ qua BR-A01 |
 | confirmations | Xác nhận điều khoản của từng bên | chưa |
 
 Bản dự kiến theo `docs/PHAN_TICH_THIET_KE.md` §3; chủ service sửa khi chốt.
@@ -85,15 +85,15 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `CONFIRM` thành viên mỗi bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi bằng token của thành viên có `signing:sign` hoặc `signing:cancel` | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
-| `GET /contracts/{id}/comments` | thành viên | 404 (BR-A01) |
-| `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
+| `GET /contracts/{id}/comments` | `contracts:read`, thành viên | 404 `RECORD_NOT_FOUND` (BR-A01) |
+| `POST /contracts/{id}/comments` | `contracts:read`, thành viên | 400 nội dung rỗng; 404 (BR-A01); 409 `CONTRACT_LOCKED` (từ AGREED, đã huỷ) |
 
 Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. Mã lỗi theo `docs/PHAN_TICH_THIET_KE.md`
 §4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
 `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`
-(đủ 7 hành động).
+(đủ 7 hành động), `GET`, `POST /contracts/{id}/comments`.
 
 ## Sự kiện
 

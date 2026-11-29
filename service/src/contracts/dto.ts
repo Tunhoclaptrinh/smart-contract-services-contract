@@ -205,3 +205,8 @@ export class TransitionDto {
   @IsInt() @Min(1) version!: number;
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
+
+/** POST /contracts/{id}/comments: some text, not only spaces. */
+export class CommentDto {
+  @IsString() @MaxLength(2000) @Matches(/\S/) text!: string;
+}

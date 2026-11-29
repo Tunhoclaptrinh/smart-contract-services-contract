@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ConflictException,
   ForbiddenException,
@@ -30,6 +31,7 @@ import {
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
+  type CommentDto,
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
@@ -41,6 +43,13 @@ import {
 import { CODES, unprocessable } from "./errors";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
+/**
+ * Review comments, one record each. Not declared in resources.json on purpose: the generic
+ * /resources CRUD would list every contract's comments, past BR-A01.
+ */
+export const COMMENTS = "comments";
+/** States in which the parties still discuss the terms; from AGREED on the thread is closed. */
+const COMMENTABLE = new Set(["DRAFT", "IN_REVIEW", "CHANGES_REQUESTED"]);
 /** States in which the terms may still change (PHAN_TICH_THIET_KE.md §5.1). */
 const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
@@ -481,6 +490,60 @@ export class ContractsService {
       ],
     );
     return this.view(updated);
+  }
+
+  /** GET /contracts/{id}/comments: the thread, oldest first, for whoever sees the contract. */
+  async comments(actor: Actor, id: string) {
+    await this.visible(actor, id);
+    return (await this.repo.list(COMMENTS))
+      .filter((row) => row.contractId === id)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((row) => this.commentView(row));
+  }
+
+  /**
+   * POST /contracts/{id}/comments: a member adds to the thread while the terms are discussed
+   * (409 CONTRACT_LOCKED from AGREED on, or once cancelled). Comments are never edited or removed.
+   */
+  async comment(actor: Actor, id: string, input: CommentDto) {
+    const contract = await this.visible(actor, id);
+    if (!COMMENTABLE.has(String(contract.state)))
+      throw new ConflictException(CODES.LOCKED);
+    const party = partyOf(actor, contract);
+    if (!party) throw new ForbiddenException(CODES.FORBIDDEN);
+
+    const now = new Date().toISOString();
+    const record: RecordEntity = {
+      id: randomUUID(),
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      organizationId: actor.organizationId,
+      contractId: id,
+      userId: actor.id,
+      party,
+      text: input.text.trim(),
+    };
+    await this.repo.transact(
+      [COMMENTS],
+      (tables) => {
+        tables[COMMENTS].push(record);
+        return record;
+      },
+      () => [this.base.auditRecord("CREATE", COMMENTS, record.id, actor)],
+    );
+    return this.commentView(record);
+  }
+
+  private commentView(row: RecordEntity) {
+    return {
+      id: row.id,
+      contractId: row.contractId,
+      userId: row.userId,
+      party: row.party,
+      text: row.text,
+      createdAt: row.createdAt,
+    };
   }
 
   /** 403 unless the caller is of the party the action belongs to (`TRANSITIONS[action].by`). */
