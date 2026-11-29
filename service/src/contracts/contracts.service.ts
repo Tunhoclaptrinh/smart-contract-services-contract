@@ -491,7 +491,11 @@ export class ContractsService {
           ? party === "SUPPLIER"
           : by === "MEMBER"
             ? party !== undefined
-            : false;
+            : // SIGNING: the signing service forwards the token of a member who signs or runs
+              // the signing session (signing:sign, signing:cancel of permissions.json).
+              party !== undefined &&
+              (can(actor.role, "signing:sign") ||
+                can(actor.role, "signing:cancel"));
     if (!allowed) throw new ForbiddenException(CODES.FORBIDDEN);
   }
 
@@ -561,8 +565,15 @@ export class ContractsService {
       }
       case "CANCEL":
         return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
-      default:
-        throw new ConflictException(CODES.INVALID_TRANSITION);
+      // Signing (TV3): a session opens (terms frozen), is abandoned (compensation) or completes.
+      case "LOCK":
+      case "UNLOCK":
+        return () => ({ state: TRANSITIONS[input.action].to });
+      case "ACTIVATE":
+        return () => ({
+          state: TRANSITIONS.ACTIVATE.to,
+          activatedAt: new Date().toISOString(),
+        });
     }
   }
 
@@ -630,6 +641,7 @@ export class ContractsService {
       confirmations: row.confirmations ?? [],
       changeRequest: row.changeRequest ?? null,
       cancelReason: row.cancelReason ?? null,
+      activatedAt: row.activatedAt ?? null,
       createdAt: row.createdAt,
     };
   }

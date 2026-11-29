@@ -737,3 +737,55 @@ test("BR-A08: a confirmation of terms that changed is reset", async () => {
   assert.equal(old.status, 409);
   assert.equal((await old.json()).code, "CONFIRMATION_RESET");
 });
+
+test("signing locks, unlocks and activates an agreed contract; others may not", async () => {
+  const withFinance = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+  ];
+  const data = await readyDraft(withFinance);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  const early = await move(data.id, owner, "LOCK", 2);
+  assert.equal(early.status, 409);
+  assert.equal((await early.json()).code, "INVALID_TRANSITION");
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+
+  const steps = [
+    ["LOCK", "SIGNING"],
+    ["UNLOCK", "AGREED"],
+    ["LOCK", "SIGNING"],
+    ["ACTIVATE", "ACTIVE"],
+  ];
+  for (const [action, state] of steps) {
+    const res = await move(data.id, owner, action, 2);
+    assert.equal(res.status, 200, action);
+    assert.equal((await res.json()).data.state, state);
+  }
+  const active = (
+    await (await call("GET", `/contracts/${data.id}`, supplier)).json()
+  ).data;
+  assert.ok(active.activatedAt);
+
+  const cancel = await move(data.id, owner, "CANCEL", 2);
+  assert.equal(cancel.status, 409, "an active contract is not cancelled");
+});
+
+test("LOCK needs a member who signs or runs the session", async () => {
+  const withAuditor = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+    { userId: "u-audit", party: "BUYER", duties: [] },
+  ];
+  const data = await readyDraft(withAuditor);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  // A member without signing:sign or signing:cancel.
+  const auditor = actor("u-audit", "ADMIN_AUDITOR", "B010");
+  const denied = await move(data.id, auditor, "LOCK", 2);
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "PERMISSION_DENIED");
+  assert.equal((await move(data.id, stranger, "LOCK", 2)).status, 404);
+  assert.equal((await move(data.id, finance, "LOCK", 2)).status, 200);
+});

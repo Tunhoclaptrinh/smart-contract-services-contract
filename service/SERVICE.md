@@ -84,7 +84,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
-| `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `CONFIRM` thành viên mỗi bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
+| `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `CONFIRM` thành viên mỗi bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi bằng token của thành viên có `signing:sign` hoặc `signing:cancel` | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
 | `GET /contracts/{id}/comments` | thành viên | 404 (BR-A01) |
 | `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
 
@@ -93,7 +93,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 `PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
 (chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
 `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`
-(`SUBMIT_REVIEW`, `REQUEST_CHANGES`, `CONFIRM`, `CANCEL`).
+(đủ 7 hành động).
 
 ## Sự kiện
 
@@ -146,6 +146,9 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
 - BR-A08: mỗi bên một xác nhận, gắn `contractVersion`; xác nhận lại thì thay xác nhận cũ của bên đó;
   đủ hai bên thì `AGREED`. Xác nhận với version cũ trả 409 `CONFIRMATION_RESET` (người đó đọc lại
   điều khoản mới). Thành viên nào của bên đó cũng xác nhận được, chưa giới hạn theo vai trò.
+- `LOCK`, `UNLOCK`, `ACTIVATE`: signing (TV3) chuyển tiếp token của người ký hoặc người mở phiên
+  ký, nên contract kiểm người đó là thành viên có `signing:sign` hoặc `signing:cancel`; chưa có
+  token riêng giữa service. Cần chốt với TV3.
 - Gửi rà soát kiểm lại toàn bộ (mốc, nhiệm vụ, 1–4 người ký) vì bản nháp được lưu dở; người ký phải
   là thành viên đúng bên (mã cũ không kiểm).
 - BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi

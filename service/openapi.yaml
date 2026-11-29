@@ -744,6 +744,7 @@ components:
                 nullable: true,
                 description: "reason given with CANCEL",
               }
+            activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
     Contract:
