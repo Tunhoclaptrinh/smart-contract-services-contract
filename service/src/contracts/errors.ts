@@ -24,6 +24,8 @@ export const CODES = {
   FORBIDDEN: "PERMISSION_DENIED",
   /** REQUEST_CHANGES without saying what to change. */
   REASON_REQUIRED: "REASON_REQUIRED",
+  /** BR-A08: CONFIRM of a version the terms have moved past; read the contract again. */
+  CONFIRMATION_RESET: "CONFIRMATION_RESET",
 } as const;
 
 /** Codes of the chassis' draftProblems renamed to this service's set. */

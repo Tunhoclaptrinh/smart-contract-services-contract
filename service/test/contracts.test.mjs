@@ -695,3 +695,45 @@ test("REQUEST_CHANGES: the supplier with a reason; the buyer edits and sends aga
   assert.equal(resent.status, 200);
   assert.equal((await resent.json()).data.state, "IN_REVIEW");
 });
+
+test("BR-A08: both parties confirm the same version, then AGREED", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+
+  const first = await move(data.id, owner, "CONFIRM", 2);
+  assert.equal(first.status, 200);
+  const half = (await first.json()).data;
+  assert.equal(half.state, "IN_REVIEW", "one party is not enough");
+  assert.deepEqual(
+    half.confirmations.map((c) => [c.party, c.userId, c.contractVersion]),
+    [["BUYER", "u-owner", 2]],
+  );
+
+  // The same party again replaces its confirmation instead of counting twice.
+  await move(data.id, colleague, "CONFIRM", 2);
+  const second = await move(data.id, supplier, "CONFIRM", 2);
+  const agreed = (await second.json()).data;
+  assert.equal(agreed.state, "AGREED");
+  assert.deepEqual(agreed.confirmations.map((c) => c.userId).sort(), [
+    "u-legal",
+    "u-supplier",
+  ]);
+});
+
+test("BR-A08: a confirmation of terms that changed is reset", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "REQUEST_CHANGES", 2, "Sửa giá");
+  await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    valueMillion: "1300.00",
+  });
+  const resent = (await (await move(data.id, owner, "SUBMIT_REVIEW", 3)).json())
+    .data;
+  assert.deepEqual(resent.confirmations, [], "the buyer must confirm again");
+
+  const old = await move(data.id, supplier, "CONFIRM", 2);
+  assert.equal(old.status, 409);
+  assert.equal((await old.json()).code, "CONFIRMATION_RESET");
+});

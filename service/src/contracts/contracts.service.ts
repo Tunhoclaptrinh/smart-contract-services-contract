@@ -46,6 +46,17 @@ const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
 
 type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
+type Confirmation = {
+  party: Party;
+  organizationId: string;
+  userId: string;
+  contractVersion: number;
+  confirmedAt: string;
+};
+
+/** A stale version: a confirmation of terms that changed is reset (BR-A08), else a conflict. */
+const staleCode = (action: Action) =>
+  action === "CONFIRM" ? CODES.CONFIRMATION_RESET : CODES.VERSION_CONFLICT;
 
 /**
  * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
@@ -445,7 +456,7 @@ export class ContractsService {
     if (!canTransition(String(current.state), input.action))
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)
-      throw new ConflictException(CODES.VERSION_CONFLICT);
+      throw new ConflictException(staleCode(input.action));
     const changes = this.transitionChanges(actor, current, input);
 
     const updated = await this.repo.transact(
@@ -456,7 +467,7 @@ export class ContractsService {
         if (!row || row.state !== current.state)
           throw new ConflictException(CODES.INVALID_TRANSITION);
         if (row.version !== input.version)
-          throw new ConflictException(CODES.VERSION_CONFLICT);
+          throw new ConflictException(staleCode(input.action));
         Object.assign(row, changes(row), {
           updatedAt: new Date().toISOString(),
         });
@@ -524,6 +535,29 @@ export class ContractsService {
           },
           confirmations: [],
         });
+      }
+      case "CONFIRM": {
+        const party = partyOf(actor, current)!;
+        // BR-A08: one confirmation per party, of this version; both parties → AGREED.
+        return (row) => {
+          const confirmations = [
+            ...((row.confirmations ?? []) as Confirmation[]).filter(
+              (item) => item.party !== party,
+            ),
+            {
+              party,
+              organizationId: actor.organizationId,
+              userId: actor.id,
+              contractVersion: row.version,
+              confirmedAt: new Date().toISOString(),
+            },
+          ];
+          const both = new Set(confirmations.map((item) => item.party)).size;
+          return {
+            confirmations,
+            ...(both === 2 && { state: TRANSITIONS.CONFIRM.to }),
+          };
+        };
       }
       case "CANCEL":
         return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
