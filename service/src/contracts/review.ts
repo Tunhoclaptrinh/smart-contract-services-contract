@@ -1,0 +1,50 @@
+/**
+ * Whether a draft may be sent for review (SUBMIT_REVIEW, PHAN_TICH_THIET_KE.md §5.1). A draft may
+ * be saved half done; sending it checks everything the other party will be asked to agree on:
+ * the milestones (BR-A03, BR-A04), the duties (BR-A06, BR-A07) and the signers.
+ */
+import { CODES } from "./errors";
+import { executorProblems, sodProblems, type Member } from "./members";
+import { milestoneProblems, type Milestone } from "./milestones";
+
+const MAX_SIGNERS = 4;
+
+export interface ReviewDraft {
+  startDate: string;
+  endDate: string;
+  milestones: Milestone[];
+  members: Member[];
+  signers: { party: "BUYER" | "SUPPLIER"; userId: string }[];
+}
+
+/**
+ * Every reason the draft cannot go to review yet, keyed by field like a 422 of the edits. Empty
+ * when it may be sent.
+ */
+export function reviewProblems(draft: ReviewDraft): Record<string, string> {
+  const { milestones, members, signers } = draft;
+  const problems: Record<string, string> = {
+    // The milestones as they stand, checked as if they were sent again as edits.
+    ...milestoneProblems(
+      milestones,
+      milestones.map(({ sequence, paymentPercent, dueDate }) => ({
+        sequence,
+        paymentPercent,
+        dueDate,
+      })),
+      { startDate: draft.startDate, endDate: draft.endDate },
+    ),
+    ...executorProblems(members, milestones),
+    ...sodProblems(members),
+  };
+
+  // Edits allow no signer yet; the review needs one to four, each a member of their party.
+  if (!signers.length || signers.length > MAX_SIGNERS)
+    problems.signers = CODES.SIGNER_COUNT;
+  signers.forEach((signer, index) => {
+    const member = members.find((row) => row.userId === signer.userId);
+    if (member?.party !== signer.party)
+      problems[`signers.${index}.userId`] = CODES.INVALID_SIGNER;
+  });
+  return problems;
+}
