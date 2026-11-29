@@ -139,6 +139,11 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
   như `checkMilestoneEdits` của mã cũ. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
   quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn), và
   bỏ nhiệm vụ của thành viên trên mốc không còn trong quy trình mới.
+- P1, BR-A05: trần phạt lấy từ hồ sơ pháp lý của loại hợp đồng (`legal.ts`), không dùng số 8% cố
+  định của chassis; cả 4 loại đều là thương mại (`COMMERCIAL`, Điều 301) nên kết quả như cũ. Hồ sơ
+  lưu ở `legalProfile` của hợp đồng (gói hợp đồng v1 có trường này), đổi loại thì cập nhật lại.
+  Hồ sơ dân sự (cảnh báo, không chặn) hay xây dựng vốn nhà nước (12%) chưa làm, vì chưa có loại
+  hợp đồng nào dùng.
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc

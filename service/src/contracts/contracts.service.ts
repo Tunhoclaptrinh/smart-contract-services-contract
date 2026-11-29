@@ -31,6 +31,7 @@ import {
   type Party,
 } from "./members";
 import { transitionEvents } from "./events";
+import { legalProfileOf, penaltyCapProblems } from "./legal";
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
@@ -110,7 +111,10 @@ function signerProblems(signers: Signer[] | undefined): Record<string, string> {
   return {};
 }
 
-/** The terms checked on every write: the chassis' draft rules plus signers and the supplier. */
+/**
+ * The terms checked on every write: the chassis' draft rules, the legal cap of the type's profile
+ * (BR-A05, in place of the chassis' fixed 8%), signers and the supplier.
+ */
 function termProblems(actor: Actor, terms: Record<string, unknown>) {
   const problems: Record<string, string> = {
     ...draftProblems({
@@ -126,6 +130,13 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
     }),
     ...signerProblems(terms.signers as Signer[] | undefined),
   };
+  if (problems.maxPenaltyPct === "PENALTY_OVER_LEGAL_CAP")
+    delete problems.maxPenaltyPct;
+  if (!problems.maxPenaltyPct)
+    Object.assign(
+      problems,
+      penaltyCapProblems(String(terms.type), String(terms.maxPenaltyPct)),
+    );
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
@@ -223,6 +234,7 @@ export class ContractsService {
           origin: "APP",
           state: "DRAFT",
           ...terms,
+          legalProfile: legalProfileOf(terms.type).code,
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
@@ -344,6 +356,7 @@ export class ContractsService {
               userId: signer.userId.trim(),
             })),
           }),
+          legalProfile: legalProfileOf(String(terms.type)).code,
           ...(workflow && {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
@@ -701,6 +714,7 @@ export class ContractsService {
       workflowTemplate: row.workflowTemplate,
       reviewerId: row.reviewerId,
       approvalPolicy: row.approvalPolicy,
+      legalProfile: row.legalProfile ?? legalProfileOf(String(row.type)).code,
       graceDays: row.graceDays,
       penaltyRatePct: row.penaltyRatePct,
       maxPenaltyPct: row.maxPenaltyPct,

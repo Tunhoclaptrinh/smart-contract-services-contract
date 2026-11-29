@@ -142,6 +142,21 @@ test("BR-A05: a penalty cap above the legal 8% is 422 with the field", async () 
   );
 });
 
+test("P1: the legal profile comes from the type; its cap of exactly 8.00 is allowed", async () => {
+  const res = await create({ type: "SERVICES", maxPenaltyPct: "8.00" });
+  assert.equal(res.status, 201);
+  const { data } = await res.json();
+  assert.equal(data.legalProfile, "COMMERCIAL");
+  assert.equal(data.maxPenaltyPct, "8.00");
+
+  const over = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    maxPenaltyPct: "8.01",
+  });
+  assert.equal(over.status, 422);
+  assert.equal((await over.json()).code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+});
+
 test("a rate without a cap, or an end before the start, is 422 with every problem", async () => {
   const res = await create({
     penaltyRatePct: "0.10",

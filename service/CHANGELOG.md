@@ -5,6 +5,9 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Hồ sơ pháp lý theo loại hợp đồng (P1): `legalProfile` trên hợp đồng, trần phạt BR-A05 theo hồ sơ
+  (thương mại 8%, Điều 301); test `service/test/legal.test.mjs`, `service/test/contracts.test.mjs`.
+
 - Phát `contract.review_requested` (gửi rà soát) và `contract.agreed` (hai bên xác nhận) qua outbox,
   cùng giao dịch với bước chuyển; test `service/test/events.test.mjs`, `service/test/contracts.test.mjs`.
 
