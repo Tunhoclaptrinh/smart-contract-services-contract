@@ -168,6 +168,13 @@ const money = (value: unknown) => {
 const optionalMoney = (value: unknown) =>
   value === null || value === undefined || value === "" ? null : money(value);
 
+/** A draft inside a transaction, moved to whole VND so the write stores it that way. */
+function stored(rows: RecordEntity[], id: string) {
+  const row = rows.find((item) => item.id === id);
+  if (row) upgradeContractMoney(row);
+  return row;
+}
+
 @Injectable()
 export class ContractsService {
   constructor(
@@ -294,19 +301,26 @@ export class ContractsService {
     return this.view(created);
   }
 
-  /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
-  /** Drafts written before money was whole VND move to it once, before the first request. */
+  /**
+   * Drafts written before money was whole VND move to it once, before the first request; the
+   * collection is written only when a row changed.
+   */
   async upgradeStoredMoney() {
-    await this.repo.mutate(CONTRACT_DRAFTS, (rows) => {
-      rows.forEach(upgradeContractMoney);
-    });
+    const stale = (await this.repo.list(CONTRACT_DRAFTS)).some((row) =>
+      upgradeContractMoney(structuredClone(row)),
+    );
+    if (stale)
+      await this.repo.mutate(CONTRACT_DRAFTS, (rows) => {
+        rows.forEach(upgradeContractMoney);
+      });
   }
 
+  /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
   async list(actor: Actor, query: ListContractsDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const search = query.search?.trim().toLowerCase();
-    const rows = (await this.repo.list(CONTRACT_DRAFTS))
+    const rows = (await this.drafts())
       .filter((row) => canSee(actor, row))
       .filter((row) => !query.status || row.state === query.status)
       .filter(
@@ -363,7 +377,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         // Checked again inside the transaction: another edit may have landed meanwhile.
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
@@ -422,7 +436,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
         Object.assign(row, {
@@ -476,7 +490,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
         Object.assign(row, {
@@ -513,7 +527,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS, OUTBOX],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         // Another step or edit may have landed since the checks above.
         if (!row || row.state !== current.state)
           throw new ConflictException(CODES.INVALID_TRANSITION);
@@ -700,10 +714,15 @@ export class ContractsService {
     return current;
   }
 
+  /** Every draft, in whole VND even when one was written in millions after startup. */
+  private async drafts() {
+    const rows = await this.repo.list(CONTRACT_DRAFTS);
+    rows.forEach(upgradeContractMoney);
+    return rows;
+  }
+
   private async visible(actor: Actor, id: string) {
-    const row = (await this.repo.list(CONTRACT_DRAFTS)).find(
-      (item) => item.id === id,
-    );
+    const row = (await this.drafts()).find((item) => item.id === id);
     if (!row || !canSee(actor, row))
       throw new NotFoundException(CODES.NOT_FOUND);
     return row;

@@ -28,13 +28,18 @@ export class TemplatesService {
   async seed() {
     const now = new Date().toISOString();
     const stamp = { version: 1, createdAt: now, updatedAt: now };
-    await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
-      if (!items.length)
-        for (const template of contractTemplateSeeds())
-          items.push({ ...template, ...stamp });
-      // Templates written before money was whole VND.
-      items.forEach(upgradeTemplateMoney);
-    });
+    const templates = await this.repo.list(CONTRACT_TEMPLATES);
+    // Seeded once; templates written before money was whole VND move to it.
+    if (
+      !templates.length ||
+      templates.some((row) => upgradeTemplateMoney(structuredClone(row)))
+    )
+      await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
+        if (!items.length)
+          for (const template of contractTemplateSeeds())
+            items.push({ ...template, ...stamp });
+        items.forEach(upgradeTemplateMoney);
+      });
     await this.repo.mutate(MILESTONE_TEMPLATES, (items) => {
       if (items.length) return;
       for (const workflow of workflowSeeds())
