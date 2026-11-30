@@ -49,6 +49,7 @@ import {
   type UpdateMilestonesDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
+import { upgradeContractMoney } from "./money";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
 /**
@@ -294,6 +295,13 @@ export class ContractsService {
   }
 
   /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
+  /** Drafts written before money was whole VND move to it once, before the first request. */
+  async upgradeStoredMoney() {
+    await this.repo.mutate(CONTRACT_DRAFTS, (rows) => {
+      rows.forEach(upgradeContractMoney);
+    });
+  }
+
   async list(actor: Actor, query: ListContractsDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;

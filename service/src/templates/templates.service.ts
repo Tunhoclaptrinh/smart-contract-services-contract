@@ -7,6 +7,7 @@ import {
   contractTemplateSeeds,
   workflowSeeds,
 } from "./seed";
+import { upgradeTemplateMoney } from "../contracts/money";
 
 /** Rows the caller may use: the shared seed rows and the caller's own company copies (N2). */
 const visibleTo = (actor: Actor) => (row: RecordEntity) =>
@@ -28,9 +29,11 @@ export class TemplatesService {
     const now = new Date().toISOString();
     const stamp = { version: 1, createdAt: now, updatedAt: now };
     await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
-      if (items.length) return;
-      for (const template of contractTemplateSeeds())
-        items.push({ ...template, ...stamp });
+      if (!items.length)
+        for (const template of contractTemplateSeeds())
+          items.push({ ...template, ...stamp });
+      // Templates written before money was whole VND.
+      items.forEach(upgradeTemplateMoney);
     });
     await this.repo.mutate(MILESTONE_TEMPLATES, (items) => {
       if (items.length) return;
@@ -78,7 +81,7 @@ export class TemplatesService {
           signerRoles: row.signerRoles,
           contractType: row.contractType,
           approvalPolicy: row.approvalPolicy,
-          valueMillion: row.valueMillion,
+          valueVnd: row.valueVnd,
           graceDays: row.graceDays,
           penaltyRatePct: row.penaltyRatePct,
           maxPenaltyPct: row.maxPenaltyPct,

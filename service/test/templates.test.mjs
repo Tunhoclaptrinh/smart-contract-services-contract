@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,6 +84,7 @@ test("a signed-in user gets the four contract templates and the four workflows",
   const buyerFirst = data.contractTemplates.find((t) => t.id === "BUYER_FIRST");
   assert.equal(buyerFirst.name, "Bên mua ký trước");
   assert.equal(buyerFirst.signerRoles, "CONTRACT_OWNER;SUPPLIER");
+  assert.equal(buyerFirst.valueVnd, "1000000000");
   assert.equal(buyerFirst.maxPenaltyPct, "8.00");
   assert.equal(buyerFirst.graceDays, 5);
 
@@ -128,4 +129,32 @@ test("a restart on the same storage does not seed the templates twice", async ()
   const { data } = await (await getTemplates()).json();
   assert.equal(data.contractTemplates.length, 4);
   assert.equal(data.workflows.length, 4);
+});
+
+test("templates and drafts stored in million VND move to whole VND on restart", async () => {
+  await stop();
+  const file = join(dataDir, "records.json");
+  const records = JSON.parse(readFileSync(file, "utf8"));
+  const template = records["contract-templates"].find(
+    (t) => t.id === "BUYER_FIRST",
+  );
+  delete template.valueVnd;
+  template.valueMillion = "1234.57";
+  records["contract-drafts"] = [
+    {
+      id: "B010-2026-0009",
+      valueMillion: "1000.00",
+      milestones: [{ sequence: 1, valueMillion: "1000.00" }],
+    },
+  ];
+  writeFileSync(file, JSON.stringify(records));
+  await start();
+
+  const { data } = await (await getTemplates()).json();
+  const upgraded = data.contractTemplates.find((t) => t.id === "BUYER_FIRST");
+  assert.equal(upgraded.valueVnd, "1234570000");
+  const stored = JSON.parse(readFileSync(file, "utf8"))["contract-drafts"][0];
+  assert.equal(stored.valueVnd, "1000000000");
+  assert.equal(stored.valueMillion, undefined);
+  assert.equal(stored.milestones[0].plannedVnd, "1000000000");
 });
