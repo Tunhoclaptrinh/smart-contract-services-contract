@@ -31,6 +31,11 @@ import {
   type Party,
 } from "./members";
 import { transitionEvents } from "./events";
+import {
+  DEFAULT_PAYMENT_TERMS,
+  legalProfileOf,
+  penaltyCapProblems,
+} from "./legal";
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
@@ -109,7 +114,10 @@ function signerProblems(signers: Signer[] | undefined): Record<string, string> {
   return {};
 }
 
-/** The terms checked on every write: the chassis' draft rules plus signers and the supplier. */
+/**
+ * The terms checked on every write: the chassis' draft rules, the legal cap of the type's profile
+ * (BR-A05, in place of the chassis' fixed 8%), signers and the supplier.
+ */
 function termProblems(actor: Actor, terms: Record<string, unknown>) {
   const problems: Record<string, string> = {
     ...draftProblems({
@@ -125,6 +133,14 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
     }),
     ...signerProblems(terms.signers as Signer[] | undefined),
   };
+  // The shared check caps the penalty at a fixed 8%; the legal profile of the type decides instead.
+  if (problems.maxPenaltyPct === "PENALTY_OVER_LEGAL_CAP")
+    delete problems.maxPenaltyPct;
+  if (!problems.maxPenaltyPct)
+    Object.assign(
+      problems,
+      penaltyCapProblems(String(terms.type), String(terms.maxPenaltyPct)),
+    );
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
@@ -147,6 +163,9 @@ const money = (value: unknown) => {
   const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
 };
+
+const optionalMoney = (value: unknown) =>
+  value === null || value === undefined || value === "" ? null : money(value);
 
 @Injectable()
 export class ContractsService {
@@ -173,8 +192,17 @@ export class ContractsService {
       graceDays: input.graceDays ?? template.graceDays,
       penaltyRatePct: input.penaltyRatePct ?? template.penaltyRatePct,
       maxPenaltyPct: input.maxPenaltyPct ?? template.maxPenaltyPct,
-      paymentTermDays: input.paymentTermDays ?? null,
-      latePaymentRatePct: input.latePaymentRatePct ?? null,
+      // P2: left out together, the defaults are proposed; null states no payment terms.
+      ...(input.paymentTermDays === undefined &&
+      input.latePaymentRatePct === undefined
+        ? {
+            paymentTermDays: DEFAULT_PAYMENT_TERMS.paymentTermDays,
+            latePaymentRatePct: DEFAULT_PAYMENT_TERMS.latePaymentRatePct,
+          }
+        : {
+            paymentTermDays: input.paymentTermDays ?? null,
+            latePaymentRatePct: input.latePaymentRatePct ?? null,
+          }),
       documentBody: input.documentBody ?? template.documentBody ?? "",
       signers: input.signers,
       title: input.title.trim(),
@@ -222,9 +250,11 @@ export class ContractsService {
           origin: "APP",
           state: "DRAFT",
           ...terms,
+          legalProfile: legalProfileOf(terms.type).code,
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           signers: (terms.signers ?? []).map((signer: SignerDto) => ({
             party: signer.party,
             userId: signer.userId.trim(),
@@ -337,12 +367,14 @@ export class ContractsService {
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           ...(changes.signers && {
             signers: changes.signers.map((signer) => ({
               party: signer.party,
               userId: signer.userId.trim(),
             })),
           }),
+          legalProfile: legalProfileOf(String(terms.type)).code,
           ...(workflow && {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
@@ -700,6 +732,7 @@ export class ContractsService {
       workflowTemplate: row.workflowTemplate,
       reviewerId: row.reviewerId,
       approvalPolicy: row.approvalPolicy,
+      legalProfile: row.legalProfile ?? legalProfileOf(String(row.type)).code,
       graceDays: row.graceDays,
       penaltyRatePct: row.penaltyRatePct,
       maxPenaltyPct: row.maxPenaltyPct,

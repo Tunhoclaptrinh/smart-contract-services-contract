@@ -30,6 +30,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/transitions.ts` | Máy trạng thái hợp đồng (BR-A02): bảng (trạng thái, hành động) được phép, ai làm (`TRANSITIONS`), `canTransition`, `actionsFrom` cho nút trên web |
 | `contracts/review.ts` | Điều kiện gửi rà soát (`reviewProblems`): kiểm lại mốc (BR-A03, BR-A04), nhiệm vụ (BR-A06, BR-A07), 1–4 người ký và người ký là thành viên đúng bên |
 | `contracts/events.ts` | Sự kiện phát ra khi chuyển trạng thái (`transitionEvents`): `contract.review_requested` khi gửi rà soát, `contract.agreed` khi hai bên xác nhận |
+| `contracts/legal.ts` | Hồ sơ pháp lý theo loại hợp đồng (P1): trần phạt, căn cứ luật (`LEGAL_PROFILES`, `legalProfileOf`); BR-A05 kiểm trần theo hồ sơ (`penaltyCapProblems`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
 | `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
@@ -123,6 +124,15 @@ Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý th
   để mốc luôn khớp quy trình. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
   quy trình, bỏ phần đã sửa tay vì lịch mốc tính lại theo thời hạn mới, và
   bỏ nhiệm vụ của thành viên trên mốc không còn trong quy trình mới.
+- P1, BR-A05: trần phạt lấy từ hồ sơ pháp lý của loại hợp đồng (`legal.ts`), không dùng số 8% cố
+  định của chassis; cả 4 loại đều là thương mại (`COMMERCIAL`, Điều 301) nên kết quả như cũ. Hồ sơ
+  lưu ở `legalProfile` của hợp đồng (gói hợp đồng v1 có trường này), đổi loại thì cập nhật lại.
+  Hồ sơ dân sự (cảnh báo, không chặn) hay xây dựng vốn nhà nước (12%) chưa làm, vì chưa có loại
+  hợp đồng nào dùng.
+- P2, lãi chậm trả (Điều 306): hợp đồng chỉ giữ điều khoản (`paymentTermDays`, `latePaymentRatePct`
+  mỗi năm), payment (TV5) tính lãi. Bản nháp mới đề xuất 30 ngày, 10,00%/năm; gửi `null` cả
+  hai thì hợp đồng không có điều khoản này. Lãi suất được chuẩn
+  hoá hai chữ số thập phân (`"7.5"` → `"7.50"`).
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mốc luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".

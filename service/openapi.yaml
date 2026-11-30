@@ -84,7 +84,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -578,7 +578,7 @@ components:
         latePaymentRatePct:
           {
             type: [string, "null"],
-            description: "per year, 0–100; set together with paymentTermDays",
+            description: "per year, 0–100; set together with paymentTermDays (late payment, Luật Thương mại 2005, Điều 306). POST: both left out → 30 days, 10.00 proposed; both null → no payment terms",
           }
         documentBody: { type: string, maxLength: 50000 }
         signers:
@@ -716,6 +716,12 @@ components:
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
             reviewerId: { type: string }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+            legalProfile:
+              {
+                type: string,
+                enum: [COMMERCIAL],
+                description: "from the contract type (P1); COMMERCIAL caps the penalty at 8% (Luật Thương mại 2005, Điều 301)",
+              }
             graceDays: { type: integer }
             penaltyRatePct: { $ref: "#/components/schemas/Percent" }
             maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
