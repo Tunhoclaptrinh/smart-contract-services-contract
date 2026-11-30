@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { legalProfileOf, penaltyCapProblems } from "../dist/contracts/legal.js";
+import { unprocessable } from "../dist/contracts/errors.js";
 
 const TYPES = [
   "GOODS_SUPPLY",
@@ -32,4 +33,17 @@ test("BR-A05: 8.00 passes, 8.01 is over the cap, never rounded", () => {
   assert.deepEqual(penaltyCapProblems("MAINTENANCE", "12"), {
     maxPenaltyPct: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   });
+});
+
+test("unprocessable keeps PENALTY_CAP_EXCEEDS_LEGAL_LIMIT directly as primary code", () => {
+  const err = unprocessable({
+    title: "TITLE_REQUIRED",
+    maxPenaltyPct: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
+  });
+  const body = err.getResponse();
+  assert.equal(body.message, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+  assert.deepEqual(body.errors, [
+    { field: "title", code: "TITLE_REQUIRED" },
+    { field: "maxPenaltyPct", code: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT" },
+  ]);
 });

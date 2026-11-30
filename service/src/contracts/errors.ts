@@ -27,18 +27,13 @@ export const CODES = {
   CONFIRMATION_RESET: "CONFIRMATION_RESET",
 } as const;
 
-/** Codes of the chassis' draftProblems renamed to this service's set. */
-const RENAMED: Record<string, string> = {
-  PENALTY_OVER_LEGAL_CAP: CODES.PENALTY_CAP,
-};
-
 /**
  * 422 with every field problem; `code` is the most important one (the legal cap first, since it
  * is the rule a reader looks for), the rest are listed in `errors`.
  */
 export function unprocessable(problems: Record<string, string>) {
   const errors: FieldIssue[] = Object.entries(problems).map(
-    ([field, code]) => ({ field, code: RENAMED[code] ?? code }),
+    ([field, code]) => ({ field, code }),
   );
   const first =
     errors.find((issue) => issue.code === CODES.PENALTY_CAP) ?? errors[0];
