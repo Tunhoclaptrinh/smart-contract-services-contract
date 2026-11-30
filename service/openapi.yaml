@@ -356,6 +356,11 @@ paths:
                   - properties:
                       { data: { $ref: "#/components/schemas/Comment" } }
         "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (a member of neither the buyer's nor the supplier's company)",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -730,12 +735,21 @@ components:
               type: array
               description: Confirmations of the current version only
               items: { $ref: "#/components/schemas/Confirmation" }
+            changeRequest:
+              type: object
+              nullable: true
+              description: "the last REQUEST_CHANGES of the supplier"
+              properties:
+                userId: { type: string }
+                reason: { type: string }
+                requestedAt: { type: string, format: date-time }
             cancelReason:
               {
                 type: string,
                 nullable: true,
                 description: "reason given with CANCEL",
               }
+            activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
     Contract:

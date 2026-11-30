@@ -660,3 +660,195 @@ test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays c
   assert.equal(again.status, 409);
   assert.equal((await again.json()).code, "INVALID_TRANSITION");
 });
+
+test("REQUEST_CHANGES: the supplier with a reason; the buyer edits and sends again", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+
+  const ownSide = await move(data.id, owner, "REQUEST_CHANGES", 2, "Sửa hạn");
+  assert.equal(ownSide.status, 403);
+  const noReason = await move(data.id, supplier, "REQUEST_CHANGES", 2, "  ");
+  assert.equal(noReason.status, 422);
+  assert.deepEqual((await noReason.json()).errors, [
+    { field: "reason", code: "REASON_REQUIRED" },
+  ]);
+
+  const res = await move(
+    data.id,
+    supplier,
+    "REQUEST_CHANGES",
+    2,
+    "Dời hạn giao hàng",
+  );
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.state, "CHANGES_REQUESTED");
+  assert.equal(after.changeRequest.reason, "Dời hạn giao hàng");
+  assert.equal(after.changeRequest.userId, "u-supplier");
+
+  const edit = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    title: "Cung cấp máy tính (sửa)",
+  });
+  assert.equal(edit.status, 200);
+  const resent = await move(data.id, owner, "SUBMIT_REVIEW", 3);
+  assert.equal(resent.status, 200);
+  assert.equal((await resent.json()).data.state, "IN_REVIEW");
+});
+
+test("BR-A08: both parties confirm the same version, then AGREED", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+
+  const first = await move(data.id, owner, "CONFIRM", 2);
+  assert.equal(first.status, 200);
+  const half = (await first.json()).data;
+  assert.equal(half.state, "IN_REVIEW", "one party is not enough");
+  assert.deepEqual(
+    half.confirmations.map((c) => [c.party, c.userId, c.contractVersion]),
+    [["BUYER", "u-owner", 2]],
+  );
+
+  // The same party again replaces its confirmation instead of counting twice.
+  await move(data.id, colleague, "CONFIRM", 2);
+  const second = await move(data.id, supplier, "CONFIRM", 2);
+  const agreed = (await second.json()).data;
+  assert.equal(agreed.state, "AGREED");
+  assert.deepEqual(agreed.confirmations.map((c) => c.userId).sort(), [
+    "u-legal",
+    "u-supplier",
+  ]);
+});
+
+test("BR-A08: a confirmation of terms that changed is reset", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "REQUEST_CHANGES", 2, "Sửa giá");
+  await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    valueMillion: "1300.00",
+  });
+  const resent = (await (await move(data.id, owner, "SUBMIT_REVIEW", 3)).json())
+    .data;
+  assert.deepEqual(resent.confirmations, [], "the buyer must confirm again");
+
+  const old = await move(data.id, supplier, "CONFIRM", 2);
+  assert.equal(old.status, 409);
+  assert.equal((await old.json()).code, "CONFIRMATION_RESET");
+});
+
+test("signing locks, unlocks and activates an agreed contract; others may not", async () => {
+  const withFinance = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+  ];
+  const data = await readyDraft(withFinance);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  const early = await move(data.id, owner, "LOCK", 2);
+  assert.equal(early.status, 409);
+  assert.equal((await early.json()).code, "INVALID_TRANSITION");
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+
+  const steps = [
+    ["LOCK", "SIGNING"],
+    ["UNLOCK", "AGREED"],
+    ["LOCK", "SIGNING"],
+    ["ACTIVATE", "ACTIVE"],
+  ];
+  for (const [action, state] of steps) {
+    const res = await move(data.id, owner, action, 2);
+    assert.equal(res.status, 200, action);
+    assert.equal((await res.json()).data.state, state);
+  }
+  const active = (
+    await (await call("GET", `/contracts/${data.id}`, supplier)).json()
+  ).data;
+  assert.ok(active.activatedAt);
+
+  const cancel = await move(data.id, owner, "CANCEL", 2);
+  assert.equal(cancel.status, 409, "an active contract is not cancelled");
+});
+
+test("LOCK needs a member who signs or runs the session", async () => {
+  const withAuditor = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+    { userId: "u-audit", party: "BUYER", duties: [] },
+  ];
+  const data = await readyDraft(withAuditor);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  // A member without signing:sign or signing:cancel.
+  const auditor = actor("u-audit", "ADMIN_AUDITOR", "B010");
+  const denied = await move(data.id, auditor, "LOCK", 2);
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "PERMISSION_DENIED");
+  assert.equal((await move(data.id, stranger, "LOCK", 2)).status, 404);
+  assert.equal((await move(data.id, finance, "LOCK", 2)).status, 200);
+});
+
+test("BR-A01: a draft cancelled before review stays hidden from the supplier", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "CANCEL", 2, "Không cần nữa");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    404,
+  );
+  // Once sent for review, the supplier keeps seeing it even after a cancel.
+  const sent = await readyDraft();
+  await move(sent.id, owner, "SUBMIT_REVIEW", 2);
+  await move(sent.id, owner, "CANCEL", 2);
+  const res = await call("GET", `/contracts/${sent.id}`, supplier);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.state, "CANCELLED");
+});
+
+// GET, POST /contracts/{id}/comments (task 7): the review thread.
+test("members comment while the terms are discussed, oldest first", async () => {
+  const data = await readyDraft();
+  const add = (token, text) =>
+    call("POST", `/contracts/${data.id}/comments`, token, { text });
+
+  const first = await add(owner, " Mời bên bán xem điều khoản ");
+  assert.equal(first.status, 201);
+  const comment = (await first.json()).data;
+  assert.equal(comment.text, "Mời bên bán xem điều khoản");
+  assert.equal(comment.party, "BUYER");
+
+  // A draft not yet sent: the supplier does not see it, nor its thread (BR-A01).
+  assert.equal((await add(supplier, "Chào")).status, 404);
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal((await add(supplier, "Đã nhận")).status, 201);
+
+  const res = await call("GET", `/contracts/${data.id}/comments`, supplier);
+  assert.equal(res.status, 200);
+  const thread = (await res.json()).data;
+  assert.deepEqual(
+    thread.map((c) => [c.userId, c.party]),
+    [
+      ["u-owner", "BUYER"],
+      ["u-supplier", "SUPPLIER"],
+    ],
+  );
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}/comments`, stranger)).status,
+    404,
+  );
+});
+
+test("comments: empty text 400, closed once agreed (409 CONTRACT_LOCKED)", async () => {
+  const data = await readyDraft();
+  const add = (text) =>
+    call("POST", `/contracts/${data.id}/comments`, owner, { text });
+  assert.equal((await add("   ")).status, 400);
+
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  const closed = await add("Còn một ý");
+  assert.equal(closed.status, 409);
+  assert.equal((await closed.json()).code, "CONTRACT_LOCKED");
+});

@@ -12,6 +12,7 @@ import {
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
 import {
+  CommentDto,
   CreateContractDto,
   ListContractsDto,
   TransitionDto,
@@ -87,5 +88,21 @@ export class ContractsController {
     @Body() body: TransitionDto,
   ) {
     return this.contracts.transition(actor, id, body);
+  }
+
+  @Get(":id/comments")
+  @RequirePermission("contracts:read")
+  comments(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.contracts.comments(actor, id);
+  }
+
+  @Post(":id/comments")
+  @RequirePermission("contracts:read")
+  comment(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: CommentDto,
+  ) {
+    return this.contracts.comment(actor, id, body);
   }
 }

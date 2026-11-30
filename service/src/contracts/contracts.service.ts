@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ConflictException,
   ForbiddenException,
@@ -30,6 +31,7 @@ import {
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
+  type CommentDto,
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
@@ -41,20 +43,41 @@ import {
 import { CODES, unprocessable } from "./errors";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
+/**
+ * Review comments, one record each. Not declared in resources.json on purpose: the generic
+ * /resources CRUD would list every contract's comments, past BR-A01.
+ */
+export const COMMENTS = "comments";
+/** States in which the parties still discuss the terms; from AGREED on the thread is closed. */
+const COMMENTABLE = new Set(["DRAFT", "IN_REVIEW", "CHANGES_REQUESTED"]);
 /** States in which the terms may still change (PHAN_TICH_THIET_KE.md §5.1). */
 const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
 
 type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
+type Confirmation = {
+  party: Party;
+  organizationId: string;
+  userId: string;
+  contractVersion: number;
+  confirmedAt: string;
+};
+
+/** A stale version: a confirmation of terms that changed is reset (BR-A08), else a conflict. */
+const staleCode = (action: Action) =>
+  action === "CONFIRM" ? CODES.CONFIRMATION_RESET : CODES.VERSION_CONFLICT;
 
 /**
- * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
- * (it is sent for review). Anyone else gets 404, so its existence is not revealed.
+ * BR-A01: only members see a contract, and the supplier's members only once it was sent for
+ * review (`sentForReview`, kept after a cancel; a draft cancelled before review stays the buyer's).
+ * Anyone else gets 404, so its existence is not revealed.
  */
 export function canSee(actor: Actor, row: RecordEntity) {
   const members = (row.members ?? []) as Member[];
   if (!members.some((member) => member.userId === actor.id)) return false;
-  return actor.organizationId === row.organizationId || row.state !== "DRAFT";
+  return (
+    actor.organizationId === row.organizationId || row.sentForReview === true
+  );
 }
 
 /**
@@ -444,8 +467,8 @@ export class ContractsService {
     if (!canTransition(String(current.state), input.action))
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)
-      throw new ConflictException(CODES.VERSION_CONFLICT);
-    const changes = this.transitionChanges(current, input);
+      throw new ConflictException(staleCode(input.action));
+    const changes = this.transitionChanges(actor, current, input);
 
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
@@ -455,7 +478,7 @@ export class ContractsService {
         if (!row || row.state !== current.state)
           throw new ConflictException(CODES.INVALID_TRANSITION);
         if (row.version !== input.version)
-          throw new ConflictException(CODES.VERSION_CONFLICT);
+          throw new ConflictException(staleCode(input.action));
         Object.assign(row, changes(row), {
           updatedAt: new Date().toISOString(),
         });
@@ -466,6 +489,60 @@ export class ContractsService {
       ],
     );
     return this.view(updated);
+  }
+
+  /** GET /contracts/{id}/comments: the thread, oldest first, for whoever sees the contract. */
+  async comments(actor: Actor, id: string) {
+    await this.visible(actor, id);
+    return (await this.repo.list(COMMENTS))
+      .filter((row) => row.contractId === id)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((row) => this.commentView(row));
+  }
+
+  /**
+   * POST /contracts/{id}/comments: a member adds to the thread while the terms are discussed
+   * (409 CONTRACT_LOCKED from AGREED on, or once cancelled). Comments are never edited or removed.
+   */
+  async comment(actor: Actor, id: string, input: CommentDto) {
+    const contract = await this.visible(actor, id);
+    if (!COMMENTABLE.has(String(contract.state)))
+      throw new ConflictException(CODES.LOCKED);
+    const party = partyOf(actor, contract);
+    if (!party) throw new ForbiddenException(CODES.FORBIDDEN);
+
+    const now = new Date().toISOString();
+    const record: RecordEntity = {
+      id: randomUUID(),
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      organizationId: actor.organizationId,
+      contractId: id,
+      userId: actor.id,
+      party,
+      text: input.text.trim(),
+    };
+    await this.repo.transact(
+      [COMMENTS],
+      (tables) => {
+        tables[COMMENTS].push(record);
+        return record;
+      },
+      () => [this.base.auditRecord("CREATE", COMMENTS, record.id, actor)],
+    );
+    return this.commentView(record);
+  }
+
+  private commentView(row: RecordEntity) {
+    return {
+      id: row.id,
+      contractId: row.contractId,
+      userId: row.userId,
+      party: row.party,
+      text: row.text,
+      createdAt: row.createdAt,
+    };
   }
 
   /** 403 unless the caller is of the party the action belongs to (`TRANSITIONS[action].by`). */
@@ -479,7 +556,11 @@ export class ContractsService {
           ? party === "SUPPLIER"
           : by === "MEMBER"
             ? party !== undefined
-            : false;
+            : // SIGNING: the signing service forwards the token of a member who signs or runs
+              // the signing session (signing:sign, signing:cancel of permissions.json).
+              party !== undefined &&
+              (can(actor.role, "signing:sign") ||
+                can(actor.role, "signing:cancel"));
     if (!allowed) throw new ForbiddenException(CODES.FORBIDDEN);
   }
 
@@ -488,9 +569,11 @@ export class ContractsService {
    * Throws 422 when the contract is not ready for the step.
    */
   private transitionChanges(
+    actor: Actor,
     current: RecordEntity,
     input: TransitionDto,
   ): (row: RecordEntity) => Record<string, unknown> {
+    const reason = input.reason?.trim() || null;
     switch (input.action) {
       case "SUBMIT_REVIEW": {
         const problems = reviewProblems({
@@ -509,13 +592,53 @@ export class ContractsService {
           confirmations: [],
         });
       }
-      case "CANCEL":
+      case "REQUEST_CHANGES": {
+        if (!reason) throw unprocessable({ reason: CODES.REASON_REQUIRED });
+        // The buyer edits again; the confirmations of this round are void.
         return () => ({
-          state: TRANSITIONS.CANCEL.to,
-          cancelReason: input.reason?.trim() || null,
+          state: TRANSITIONS.REQUEST_CHANGES.to,
+          changeRequest: {
+            userId: actor.id,
+            reason,
+            requestedAt: new Date().toISOString(),
+          },
+          confirmations: [],
         });
-      default:
-        throw new ConflictException(CODES.INVALID_TRANSITION);
+      }
+      case "CONFIRM": {
+        const party = partyOf(actor, current)!;
+        // BR-A08: one confirmation per party, of this version; both parties → AGREED.
+        return (row) => {
+          const confirmations = [
+            ...((row.confirmations ?? []) as Confirmation[]).filter(
+              (item) => item.party !== party,
+            ),
+            {
+              party,
+              organizationId: actor.organizationId,
+              userId: actor.id,
+              contractVersion: row.version,
+              confirmedAt: new Date().toISOString(),
+            },
+          ];
+          const both = new Set(confirmations.map((item) => item.party)).size;
+          return {
+            confirmations,
+            ...(both === 2 && { state: TRANSITIONS.CONFIRM.to }),
+          };
+        };
+      }
+      case "CANCEL":
+        return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
+      // Signing (TV3): a session opens (terms frozen), is abandoned (compensation) or completes.
+      case "LOCK":
+      case "UNLOCK":
+        return () => ({ state: TRANSITIONS[input.action].to });
+      case "ACTIVATE":
+        return () => ({
+          state: TRANSITIONS.ACTIVATE.to,
+          activatedAt: new Date().toISOString(),
+        });
     }
   }
 
@@ -581,7 +704,9 @@ export class ContractsService {
       milestones: row.milestones ?? [],
       members: row.members ?? [],
       confirmations: row.confirmations ?? [],
+      changeRequest: row.changeRequest ?? null,
       cancelReason: row.cancelReason ?? null,
+      activatedAt: row.activatedAt ?? null,
       createdAt: row.createdAt,
     };
   }

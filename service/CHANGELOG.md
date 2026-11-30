@@ -5,8 +5,12 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- `GET`, `POST /contracts/{id}/comments`: bình luận rà soát của thành viên, chỉ thêm, đóng từ AGREED;
+  test `service/test/contracts.test.mjs`.
+
 - `POST /contracts/{id}/transitions`: máy trạng thái (BR-A02); gửi rà soát kiểm lại mốc, nhiệm vụ,
-  người ký; huỷ kèm lý do; test `service/test/review.test.mjs`, `service/test/contracts.test.mjs`.
+  người ký; bên bán yêu cầu sửa (bắt buộc lý do); hai bên
+  xác nhận cùng phiên bản thì AGREED (BR-A08); signing khoá, mở khoá, kích hoạt; huỷ kèm lý do; test `service/test/review.test.mjs`, `service/test/contracts.test.mjs`.
 
 - `PUT /contracts/{id}/members`: thành viên và nhiệm vụ trên từng mốc; mốc nào cũng có người thực
   hiện, chứng từ đúng bên (BR-A06), không vừa thực hiện vừa duyệt (BR-A07); test
