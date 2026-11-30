@@ -1,12 +1,10 @@
 /**
  * Seed data of the templates (TV2 task 4).
  *
- * Contract templates: the four signing orders of CodeCash
- * (`../codecash/apps/api/src/domain/contract-templates.ts`, `initialContractTemplates`), same ids,
- * names, signer roles and defaults.
+ * Contract templates: the four signing orders (who signs first), with their signer roles and
+ * default terms.
  *
- * Milestone workflows: the four Data Pack workflows, cut the way CodeCash derives them
- * (`../codecash/apps/api/src/domain/templates.ts`, `deriveStages`) from
+ * Milestone workflows: the four Data Pack workflows, derived once from
  * `BangD-Case4/.../01_data/milestones.csv`: per stage the most frequent payment share, the
  * required events, the late-penalty flag and the median days from the contract start to the due
  * date. Every workflow totals 100.00 (NGHIEP_VU.md: tổng payment_percent = 100%).
@@ -37,7 +35,7 @@ export interface WorkflowSeed {
   stages: StageSeed[];
 }
 
-/** Defaults every seed template shares (CodeCash `defaults`). */
+/** Defaults every seed template shares. */
 const TEMPLATE_DEFAULTS = {
   contractType: "GOODS_SUPPLY" as ContractType,
   approvalPolicy: "SINGLE_BUYER_APPROVAL",
