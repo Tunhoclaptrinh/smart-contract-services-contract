@@ -16,6 +16,7 @@ import {
   Min,
   ValidateNested,
 } from "class-validator";
+import { VND_PATTERN } from "@sc/nest-common";
 import { ACTIONS, type Action } from "./transitions";
 
 /**
@@ -104,7 +105,8 @@ export class CreateContractDto extends ContractTermsDto {
   @IsString() @IsNotEmpty() @MaxLength(250) title!: string;
   @IsIn(CONTRACT_TYPES) type!: ContractType;
   @IsString() @IsNotEmpty() @MaxLength(60) supplierId!: string;
-  @IsString() @Matches(DECIMAL) valueMillion!: string;
+  /** Whole VND (`money-vnd.v1`), e.g. "1000000000". */
+  @IsString() @Matches(VND_PATTERN) valueVnd!: string;
   @IsString() @Matches(ISO_DATE) startDate!: string;
   @IsString() @Matches(ISO_DATE) endDate!: string;
 }
@@ -115,7 +117,7 @@ export class UpdateContractDto extends ContractTermsDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(250) title?: string;
   @IsOptional() @IsIn(CONTRACT_TYPES) type?: ContractType;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) supplierId?: string;
-  @IsOptional() @IsString() @Matches(DECIMAL) valueMillion?: string;
+  @IsOptional() @IsString() @Matches(VND_PATTERN) valueVnd?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) startDate?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) endDate?: string;
 }

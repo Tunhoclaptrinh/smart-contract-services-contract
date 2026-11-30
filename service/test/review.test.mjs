@@ -8,7 +8,7 @@ const milestone = (sequence, paymentPercent, dueDate) => ({
   type: `STAGE_${sequence}`,
   name: `Stage ${sequence}`,
   paymentPercent,
-  valueMillion: "0.00",
+  plannedVnd: "0",
   dueDate,
   eventTypes: [],
   latePenalty: true,

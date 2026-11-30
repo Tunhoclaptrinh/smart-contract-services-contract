@@ -122,7 +122,7 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
   const problems: Record<string, string> = {
     ...draftProblems({
       title: String(terms.title ?? ""),
-      valueMillion: String(terms.valueMillion ?? ""),
+      valueVnd: String(terms.valueVnd ?? ""),
       startDate: String(terms.startDate ?? ""),
       endDate: String(terms.endDate ?? ""),
       graceDays: Number(terms.graceDays),
@@ -158,7 +158,7 @@ const withoutStaleDuties = (members: Member[], sequences: number[]) =>
     duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
   }));
 
-/** Decimal strings are stored with a dot and two decimals ("1000" → "1000.00"). */
+/** Percents are stored with a dot and two decimals ("8" → "8.00"). */
 const money = (value: unknown) => {
   const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
@@ -208,7 +208,7 @@ export class ContractsService {
       title: input.title.trim(),
       type: input.type,
       supplierId: input.supplierId,
-      valueMillion: input.valueMillion,
+      valueVnd: input.valueVnd,
       startDate: input.startDate,
       endDate: input.endDate,
     };
@@ -236,7 +236,6 @@ export class ContractsService {
               .map((code) => Number(code.slice(prefix.length)) || 0),
           ) + 1;
         const code = `${prefix}${String(next).padStart(4, "0")}`;
-        const valueMillion = money(terms.valueMillion);
         const record: RecordEntity = {
           id: code,
           code,
@@ -251,7 +250,6 @@ export class ContractsService {
           state: "DRAFT",
           ...terms,
           legalProfile: legalProfileOf(terms.type).code,
-          valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
           latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
@@ -271,7 +269,7 @@ export class ContractsService {
           workflowTemplate: workflow.id,
           milestones: cutMilestones(
             workflow.stages as Stage[],
-            valueMillion,
+            terms.valueVnd,
             terms.startDate,
             terms.endDate,
           ),
@@ -347,7 +345,7 @@ export class ContractsService {
       changes.type !== undefined ||
       changes.startDate !== undefined ||
       changes.endDate !== undefined ||
-      changes.valueMillion !== undefined;
+      changes.valueVnd !== undefined;
     const workflow = recut
       ? await this.templates.standardWorkflow(String(terms.type))
       : undefined;
@@ -361,10 +359,8 @@ export class ContractsService {
         // Checked again inside the transaction: another edit may have landed meanwhile.
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
-        const valueMillion = money(terms.valueMillion);
         Object.assign(row, changes, {
           title: String(terms.title).trim(),
-          valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
           latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
@@ -379,7 +375,7 @@ export class ContractsService {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
               workflow.stages as Stage[],
-              valueMillion,
+              String(terms.valueVnd),
               String(terms.startDate),
               String(terms.endDate),
             ),
@@ -425,7 +421,7 @@ export class ContractsService {
           milestones: applyMilestoneEdits(
             milestones,
             input.milestones,
-            String(row.valueMillion),
+            String(row.valueVnd),
           ),
           confirmations: [],
           version: row.version + 1,
@@ -714,7 +710,7 @@ export class ContractsService {
       type: row.type,
       organizationId: row.organizationId,
       supplierId: row.supplierId,
-      valueMillion: row.valueMillion,
+      valueVnd: row.valueVnd,
       startDate: row.startDate,
       endDate: row.endDate,
       version: row.version,

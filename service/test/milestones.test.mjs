@@ -7,12 +7,12 @@ import {
 } from "../dist/contracts/milestones.js";
 
 const period = { startDate: "2026-01-01", endDate: "2026-12-31" };
-const milestone = (sequence, paymentPercent, valueMillion, dueDate) => ({
+const milestone = (sequence, paymentPercent, plannedVnd, dueDate) => ({
   sequence,
   type: `STAGE_${sequence}`,
   name: `Stage ${sequence}`,
   paymentPercent,
-  valueMillion,
+  plannedVnd,
   dueDate,
   eventTypes: ["DELIVERY"],
   latePenalty: true,
@@ -20,8 +20,8 @@ const milestone = (sequence, paymentPercent, valueMillion, dueDate) => ({
   source: "WORKFLOW",
 });
 const current = [
-  milestone(1, "30.00", "300.00", "2026-03-01"),
-  milestone(2, "70.00", "700.00", "2026-09-01"),
+  milestone(1, "30.00", "300000000", "2026-03-01"),
+  milestone(2, "70.00", "700000000", "2026-09-01"),
 ];
 const edit = (sequence, paymentPercent, dueDate) => ({
   sequence,
@@ -115,13 +115,13 @@ test("amounts are recomputed and always total the value", () => {
   const result = applyMilestoneEdits(
     current,
     [edit(1, "33.33", "2026-02-01"), edit(2, "66.67", "2026-09-01")],
-    "1000.01",
+    "1000010000",
   );
   assert.deepEqual(
-    result.map((row) => [row.paymentPercent, row.valueMillion]),
+    result.map((row) => [row.paymentPercent, row.plannedVnd]),
     [
-      ["33.33", "333.30"],
-      ["66.67", "666.71"],
+      ["33.33", "333303333"],
+      ["66.67", "666706667"],
     ],
   );
   assert.ok(result.every((row) => row.source === "EDITED"));
@@ -134,7 +134,7 @@ test("an unchanged milestone keeps its source and fields left out are kept", () 
       edit(1, "30.00", "2026-03-01"),
       { ...edit(2, "70", "2026-09-01"), latePenalty: false },
     ],
-    "1000.00",
+    "1000000000",
   );
   assert.equal(result[0].source, "WORKFLOW");
   assert.equal(result[1].source, "EDITED");
