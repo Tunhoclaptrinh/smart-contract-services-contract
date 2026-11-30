@@ -31,7 +31,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/review.ts` | Điều kiện gửi rà soát (`reviewProblems`): kiểm lại mốc (BR-A03, BR-A04), nhiệm vụ (BR-A06, BR-A07), 1–4 người ký và người ký là thành viên đúng bên |
 | `contracts/events.ts` | Sự kiện phát ra khi chuyển trạng thái (`transitionEvents`): `contract.review_requested` khi gửi rà soát, `contract.agreed` khi hai bên xác nhận |
 | `contracts/legal.ts` | Hồ sơ pháp lý theo loại hợp đồng (P1): trần phạt, căn cứ luật (`LEGAL_PROFILES`, `legalProfileOf`); BR-A05 kiểm trần theo hồ sơ (`penaltyCapProblems`) |
-| `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
+| `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`, dùng thẳng mã `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` từ chassis) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
 | `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
 | `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members` |
