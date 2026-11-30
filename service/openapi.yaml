@@ -1,0 +1,735 @@
+openapi: 3.1.0
+info:
+  title: contract
+  version: 0.1.0
+  description: >
+    Drafting and review of contracts: templates, contract drafts with their milestones, members and
+    signers, the review between buyer and supplier, and the hand-off to signing (BR-A01…A08,
+    PHAN_TICH_THIET_KE.md §4, §5.1, §6). Field names follow the contract package
+    (`packages/contracts/schemas/contract-package.v1.json`). Money is a decimal string in million VND
+    with at most two decimals, never a float. Every success body is wrapped as
+    `{ success: true, data, requestId }`; every error is RFC 9457 `application/problem+json` with a
+    business `code`. A contract the caller is not a member of, or a supplier's view of a contract
+    not yet sent for review, answers 404 so its existence is not revealed (BR-A01).
+servers:
+  - url: http://127.0.0.1:3000/api/v1
+    description: through the gateway
+  - url: http://127.0.0.1:3002/api/v1
+    description: contract directly (development)
+security:
+  - bearer: []
+tags:
+  - name: templates
+  - name: contracts
+  - name: review
+paths:
+  /templates:
+    get:
+      tags: [templates]
+      summary: Active contract templates (signing order, default terms) and milestone workflows
+      description: >
+        Contract templates fill the signers and default terms of a new draft; the milestone
+        workflow is chosen by the contract type (GOODS_SUPPLY → WF_GOODS_4STAGE, …).
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          contractTemplates:
+                            type: array
+                            items:
+                              { $ref: "#/components/schemas/ContractTemplate" }
+                          workflows:
+                            type: array
+                            items: { $ref: "#/components/schemas/Workflow" }
+        "401":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "AUTHENTICATION_REQUIRED",
+          }
+  /contracts:
+    post:
+      tags: [contracts]
+      summary: Create a draft from a template (buyer side, `contracts:draft-write`)
+      description: >
+        The template is copied into `templateSnapshot`; later edits of the template do not change
+        the draft. Milestones are cut from the workflow of `type`: amounts by share of
+        `valueMillion`, due dates scaled to the contract period (the last one on `endDate`). The
+        caller becomes a member; state DRAFT, version 1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContractInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "FORBIDDEN (not a buyer drafter)",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_TEMPLATE_UNAVAILABLE, VERSION_CONFLICT (template changed since it was read)",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT",
+          }
+    get:
+      tags: [contracts]
+      summary: Contracts the caller is a member of
+      description: >
+        Only contracts the caller is a member of; a supplier sees a contract once it has been sent
+        for review (BR-A01).
+      parameters:
+        - {
+            name: status,
+            in: query,
+            schema: { $ref: "#/components/schemas/ContractState" },
+          }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - {
+            name: page,
+            in: query,
+            schema: { type: integer, minimum: 1, default: 1 },
+          }
+        - {
+            name: pageSize,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 20 },
+          }
+      responses:
+        "200":
+          description: One page of contracts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              { $ref: "#/components/schemas/ContractSummary" }
+                          total: { type: integer }
+                          page: { type: integer }
+                          pageSize: { type: integer }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /contracts/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    get:
+      tags: [contracts]
+      summary: One contract with milestones, members, signers and confirmations
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND (also when the caller is not a member, BR-A01)",
+          }
+    patch:
+      tags: [contracts]
+      summary: Edit the terms of a draft (buyer drafter)
+      description: >
+        Allowed in DRAFT and CHANGES_REQUESTED. `version` must be the version the caller read.
+        Every accepted edit raises `version` and voids the confirmations given so far (BR-A08).
+        Changing `type`, `startDate` or `endDate` cuts the milestones again from the workflow.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ContractPatch"
+                - required: [version]
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_LOCKED (state AGREED or later), VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT",
+          }
+  /contracts/{id}/milestones:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    put:
+      tags: [contracts]
+      summary: Replace the milestone terms of a draft
+      description: >
+        Edits the milestones cut from the workflow: share, due date, required documents, late
+        penalty and approval. The number and type of milestones follow the workflow (every
+        sequence once, none added or removed). Amounts are recomputed from `paymentPercent`.
+        Raises `version` and voids confirmations (BR-A08).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, milestones]
+              properties:
+                version: { type: integer, minimum: 1 }
+                milestones:
+                  type: array
+                  minItems: 1
+                  maxItems: 8
+                  items: { $ref: "#/components/schemas/MilestoneInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_LOCKED, VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PAYMENT_SPLIT_INVALID (BR-A03: shares must total 100.00 and amounts the contract value), MILESTONE_DATES_INVALID (BR-A04: within the period, not decreasing), PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), MILESTONE_EDIT_INVALID (a sequence missing, repeated or unknown), INVALID_EVENTS",
+          }
+  /contracts/{id}/members:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    put:
+      tags: [contracts]
+      summary: Replace the members of a draft and their milestone duties
+      description: >
+        Members see and discuss the contract. Each milestone needs one executor (BR-A06) and nobody
+        both executes and approves the same milestone (BR-A07, separation of duties). Members are
+        read from the caller's token and identity events; contract does not call identity.
+        Assignment by person or by role is to be confirmed with the lead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, members]
+              properties:
+                version: { type: integer, minimum: 1 }
+                members:
+                  type: array
+                  minItems: 1
+                  maxItems: 30
+                  items: { $ref: "#/components/schemas/Member" }
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_LOCKED, VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "EXECUTOR_MISSING (BR-A06), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a signer is not a member, a member of a third organization)",
+          }
+  /contracts/{id}/transitions:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    post:
+      tags: [review]
+      summary: Move a contract along its state machine
+      description: >
+        One table of allowed (state, action) pairs, shared with the web (PHAN_TICH_THIET_KE.md
+        §5.1):
+        SUBMIT_REVIEW DRAFT|CHANGES_REQUESTED → IN_REVIEW (buyer; checks BR-A03…A07);
+        REQUEST_CHANGES IN_REVIEW → CHANGES_REQUESTED (supplier, `reason` required);
+        CONFIRM records the caller's party for `version`, and IN_REVIEW → AGREED once both parties
+        confirmed that version (BR-A08); CANCEL DRAFT|IN_REVIEW|CHANGES_REQUESTED|AGREED →
+        CANCELLED (buyer); LOCK AGREED → SIGNING, UNLOCK SIGNING → AGREED (compensation) and
+        ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
+        Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
+        through the outbox.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, version]
+              properties:
+                action: { $ref: "#/components/schemas/TransitionAction" }
+                version:
+                  {
+                    type: integer,
+                    minimum: 1,
+                    description: "the contract version the caller acts on",
+                  }
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "FORBIDDEN (action not allowed to the caller's party or role)",
+          }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_TRANSITION (BR-A02), CONFIRMATION_RESET (BR-A08: the terms changed after a confirmation), VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, SOD_CONFLICT (checked again on SUBMIT_REVIEW), REASON_REQUIRED",
+          }
+  /contracts/{id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    get:
+      tags: [review]
+      summary: Comments of a contract, oldest first
+      responses:
+        "200":
+          description: Comments
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/Comment" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [review]
+      summary: Add a comment (members; append only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "201":
+          description: Comment added
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      { data: { $ref: "#/components/schemas/Comment" } }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_LOCKED (AGREED or later, CANCELLED)",
+          }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ContractId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, maxLength: 60 }
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        success: { const: true }
+        data: {}
+        requestId: { type: string }
+    Problem:
+      type: object
+      description: RFC 9457 problem details
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: "urn:problem:payment-split-invalid" }
+        title: { type: string, example: Unprocessable Entity }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string, example: PAYMENT_SPLIT_INVALID }
+        traceId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string, example: milestones.1.paymentPercent }
+              code: { type: string, example: INVALID_DECIMAL }
+    Million:
+      type: string
+      pattern: "^\\d{1,7}(\\.\\d{1,2})?$"
+      description: Million VND, decimal string with at most two decimals (no float)
+      example: "1000.00"
+    Percent:
+      type: string
+      pattern: "^\\d{1,3}(\\.\\d{1,2})?$"
+      example: "40.00"
+    IsoDate:
+      type: string
+      format: date
+      example: "2026-12-01"
+    ContractState:
+      type: string
+      enum:
+        [
+          DRAFT,
+          IN_REVIEW,
+          CHANGES_REQUESTED,
+          AGREED,
+          SIGNING,
+          ACTIVE,
+          CANCELLED,
+        ]
+    TransitionAction:
+      type: string
+      enum:
+        [
+          SUBMIT_REVIEW,
+          REQUEST_CHANGES,
+          CONFIRM,
+          CANCEL,
+          LOCK,
+          UNLOCK,
+          ACTIVATE,
+        ]
+    ContractType:
+      type: string
+      enum: [GOODS_SUPPLY, SERVICES, SOFTWARE_IMPLEMENTATION, MAINTENANCE]
+    WorkflowTemplate:
+      type: string
+      description: The organiser workflows; a company's own copies (N2) use their own id
+      example: WF_GOODS_4STAGE
+    ApprovalPolicy:
+      type: string
+      enum:
+        [
+          AUTO_IF_ALL_CONDITIONS,
+          SINGLE_BUYER_APPROVAL,
+          DUAL_APPROVAL,
+          FINANCE_PLUS_OWNER,
+        ]
+    Party:
+      type: string
+      enum: [BUYER, SUPPLIER]
+    MilestoneType:
+      type: string
+      enum:
+        [
+          SIGNING,
+          DELIVERY,
+          ACCEPTANCE,
+          WARRANTY,
+          KICKOFF,
+          INTERIM_DELIVERY,
+          FINAL_ACCEPTANCE,
+          WARRANTY_CLOSE,
+          REQUIREMENTS_APPROVAL,
+          UAT_PASS,
+          GO_LIVE_ACCEPTANCE,
+          ACTIVATION,
+          SERVICE_COMPLETION,
+        ]
+    EventType:
+      type: string
+      enum:
+        [
+          CONTRACT_SIGNED,
+          KICKOFF_CONFIRMED,
+          REQUIREMENTS_APPROVED,
+          UAT_PASSED,
+          ACCEPTANCE,
+          DELIVERY,
+          INVOICE,
+          GO_LIVE,
+          SERVICE_ACTIVATED,
+          SERVICE_COMPLETED,
+          WARRANTY_COMPLETED,
+        ]
+    ContractTemplate:
+      type: object
+      properties:
+        id: { type: string, example: BUYER_FIRST }
+        version: { type: integer }
+        name: { type: string, example: Bên mua ký trước }
+        description: { type: string }
+        signerRoles:
+          {
+            type: string,
+            description: "signing order, `;`-separated roles",
+            example: "CONTRACT_OWNER;SUPPLIER",
+          }
+        contractType: { $ref: "#/components/schemas/ContractType" }
+        approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+        valueMillion: { $ref: "#/components/schemas/Million" }
+        graceDays: { type: integer }
+        penaltyRatePct: { $ref: "#/components/schemas/Percent" }
+        maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
+        documentBody: { type: string }
+        active: { type: boolean }
+    Stage:
+      type: object
+      properties:
+        sequence: { type: integer }
+        type: { $ref: "#/components/schemas/MilestoneType" }
+        name: { type: string, example: Goods Delivery }
+        paymentPercent: { $ref: "#/components/schemas/Percent" }
+        eventTypes:
+          type: array
+          items: { $ref: "#/components/schemas/EventType" }
+        latePenalty: { type: boolean }
+        offsetDays:
+          {
+            type: integer,
+            description: "reference schedule, scaled to the contract period",
+          }
+        approval: { enum: [CONTRACT, NONE] }
+    Workflow:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/WorkflowTemplate" }
+        contractType: { $ref: "#/components/schemas/ContractType" }
+        organizationId:
+          {
+            type: string,
+            description: "OPS for the shared workflows, a company id for its own copy (N2)",
+          }
+        copiedFrom: { type: [string, "null"] }
+        stages:
+          type: array
+          items: { $ref: "#/components/schemas/Stage" }
+    Signer:
+      type: object
+      required: [party, userId]
+      properties:
+        party: { $ref: "#/components/schemas/Party" }
+        userId: { type: string, maxLength: 60 }
+    ContractPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 250 }
+        type: { $ref: "#/components/schemas/ContractType" }
+        supplierId:
+          { type: string, maxLength: 60, description: "supplier organization" }
+        reviewerId:
+          { type: string, maxLength: 60, description: "buyer legal reviewer" }
+        valueMillion: { $ref: "#/components/schemas/Million" }
+        startDate: { $ref: "#/components/schemas/IsoDate" }
+        endDate: { $ref: "#/components/schemas/IsoDate" }
+        approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+        graceDays: { type: integer, minimum: 0, maximum: 60 }
+        penaltyRatePct:
+          allOf:
+            - $ref: "#/components/schemas/Percent"
+          description: "per day, 0–5"
+        maxPenaltyPct:
+          allOf:
+            - $ref: "#/components/schemas/Percent"
+          description: "of the milestone value; at most the legal cap of the contract type (8 for commercial contracts, BR-A05); zero together with penaltyRatePct"
+        paymentTermDays: { type: [integer, "null"], minimum: 1, maximum: 180 }
+        latePaymentRatePct:
+          {
+            type: [string, "null"],
+            description: "per year, 0–100; set together with paymentTermDays",
+          }
+        documentBody: { type: string, maxLength: 50000 }
+        signers:
+          type: array
+          minItems: 1
+          maxItems: 4
+          description: Signing order; both parties when there is more than one signer
+          items: { $ref: "#/components/schemas/Signer" }
+    ContractInput:
+      allOf:
+        - $ref: "#/components/schemas/ContractPatch"
+        - type: object
+          required:
+            [
+              templateId,
+              templateVersion,
+              title,
+              type,
+              supplierId,
+              valueMillion,
+              startDate,
+              endDate,
+            ]
+          properties:
+            templateId: { type: string, example: BUYER_FIRST }
+            templateVersion:
+              {
+                type: integer,
+                description: "the version the caller read (VERSION_CONFLICT otherwise)",
+              }
+    MilestoneInput:
+      type: object
+      required: [sequence, paymentPercent, dueDate]
+      properties:
+        sequence: { type: integer, minimum: 1, maximum: 8 }
+        paymentPercent:
+          allOf:
+            - $ref: "#/components/schemas/Percent"
+          description: "positive; all milestones total 100.00"
+        dueDate:
+          allOf:
+            - $ref: "#/components/schemas/IsoDate"
+          description: "within the contract period, not before the previous milestone"
+        eventTypes:
+          type: array
+          minItems: 1
+          maxItems: 6
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/EventType" }
+        latePenalty: { type: boolean }
+        approval: { enum: [CONTRACT, NONE] }
+    Milestone:
+      allOf:
+        - $ref: "#/components/schemas/MilestoneInput"
+        - type: object
+          properties:
+            type: { $ref: "#/components/schemas/MilestoneType" }
+            name: { type: string }
+            valueMillion: { $ref: "#/components/schemas/Million" }
+            source:
+              {
+                enum: [WORKFLOW, EDITED],
+                description: "cut from the workflow or edited by hand",
+              }
+    MilestoneDuty:
+      type: object
+      required: [sequence, duty]
+      properties:
+        sequence: { type: integer, minimum: 1 }
+        duty: { enum: [EXECUTOR, APPROVER] }
+    Member:
+      type: object
+      required: [userId, party]
+      properties:
+        userId: { type: string, maxLength: 60 }
+        party: { $ref: "#/components/schemas/Party" }
+        role: { type: string, example: CONTRACT_OWNER }
+        duties:
+          type: array
+          items: { $ref: "#/components/schemas/MilestoneDuty" }
+    Confirmation:
+      type: object
+      properties:
+        party: { $ref: "#/components/schemas/Party" }
+        organizationId: { type: string }
+        userId: { type: string }
+        contractVersion: { type: integer }
+        confirmedAt: { type: string, format: date-time }
+    Comment:
+      type: object
+      properties:
+        id: { type: string }
+        contractId: { type: string }
+        userId: { type: string }
+        party: { $ref: "#/components/schemas/Party" }
+        text: { type: string }
+        createdAt: { type: string, format: date-time }
+    ContractSummary:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: NOVA-2026-0001 }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/ContractState" }
+        type: { $ref: "#/components/schemas/ContractType" }
+        organizationId: { type: string, description: "buyer" }
+        supplierId: { type: string }
+        valueMillion: { $ref: "#/components/schemas/Million" }
+        startDate: { $ref: "#/components/schemas/IsoDate" }
+        endDate: { $ref: "#/components/schemas/IsoDate" }
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+    Contract:
+      allOf:
+        - $ref: "#/components/schemas/ContractSummary"
+        - type: object
+          properties:
+            templateId: { type: string }
+            templateVersion: { type: integer }
+            templateSnapshot:
+              type: object
+              description: The template as it was when the draft was created
+              properties:
+                id: { type: string }
+                version: { type: integer }
+                name: { type: string }
+                documentBody: { type: string }
+            workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
+            reviewerId: { type: string }
+            approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+            graceDays: { type: integer }
+            penaltyRatePct: { $ref: "#/components/schemas/Percent" }
+            maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
+            paymentTermDays: { type: [integer, "null"] }
+            latePaymentRatePct: { type: [string, "null"] }
+            documentBody: { type: string }
+            signers:
+              type: array
+              items: { $ref: "#/components/schemas/Signer" }
+            milestones:
+              type: array
+              items: { $ref: "#/components/schemas/Milestone" }
+            members:
+              type: array
+              items: { $ref: "#/components/schemas/Member" }
+            confirmations:
+              type: array
+              description: Confirmations of the current version only
+              items: { $ref: "#/components/schemas/Confirmation" }
+            createdAt: { type: string, format: date-time }
+  responses:
+    Contract:
+      description: The contract
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties: { data: { $ref: "#/components/schemas/Contract" } }
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Invalid:
+      description: >
+        Invalid input: VALIDATION codes per field in `errors[]` (REQUIRED, INVALID_STRING,
+        INVALID_DECIMAL, INVALID_DATE, INVALID_OPTION, UNKNOWN_FIELD)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
