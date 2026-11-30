@@ -1,7 +1,7 @@
 /**
- * Hand edits of the milestones cut from the workflow (CodeCash drafts.ts `checkMilestoneEdits`):
- * the workflow fixes how many milestones there are and their type; a person changes the share, due
- * date, required documents, late penalty and approval of each.
+ * Hand edits of the milestones cut from the workflow (BR-A03, BR-A04): the workflow fixes how many
+ * milestones there are and their type; a person changes the share, due date, required documents,
+ * late penalty and approval of each.
  */
 import { fromCents, shareOf, toCents } from "./schedule";
 
