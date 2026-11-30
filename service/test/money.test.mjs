@@ -1,0 +1,56 @@
+// Money of contracts (contracts/money.ts): whole VND strings, shares that always total the value.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  splitVnd,
+  upgradeContractMoney,
+  upgradeTemplateMoney,
+} from "../dist/contracts/money.js";
+
+test("BR-A03: shares round down and the last takes the remainder", () => {
+  const shares = splitVnd("1234567890", ["20.00", "40.00", "30.00", "10.00"]);
+  assert.deepEqual(shares, [
+    "246913578",
+    "493827156",
+    "370370367",
+    "123456789",
+  ]);
+  assert.equal(
+    shares.reduce((sum, share) => sum + BigInt(share), 0n),
+    1234567890n,
+  );
+});
+
+test("an odd value split in three never loses a dong", () => {
+  const shares = splitVnd("100", ["33.33", "33.33", "33.34"]);
+  assert.deepEqual(shares, ["33", "33", "34"]);
+});
+
+test("a draft stored in million VND moves to whole VND once", () => {
+  const row = {
+    id: "B010-2026-0001",
+    valueMillion: "1234.57",
+    milestones: [
+      { sequence: 1, valueMillion: "493.83" },
+      { sequence: 2, valueMillion: "740.74" },
+    ],
+  };
+  assert.equal(upgradeContractMoney(row), true);
+  assert.equal(row.valueVnd, "1234570000");
+  assert.equal(row.valueMillion, undefined);
+  assert.deepEqual(
+    row.milestones.map((m) => [m.plannedVnd, m.valueMillion]),
+    [
+      ["493830000", undefined],
+      ["740740000", undefined],
+    ],
+  );
+  assert.equal(upgradeContractMoney(row), false);
+});
+
+test("a template stored in million VND moves to whole VND", () => {
+  const row = { id: "BUYER_FIRST", valueMillion: "1000.00" };
+  assert.equal(upgradeTemplateMoney(row), true);
+  assert.equal(row.valueVnd, "1000000000");
+  assert.equal(upgradeTemplateMoney({ id: "X", valueVnd: "5" }), false);
+});
