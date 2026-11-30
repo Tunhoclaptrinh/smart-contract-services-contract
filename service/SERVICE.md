@@ -20,7 +20,15 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 
 | Tệp | Làm gì |
 | --- | --- |
-| `main.ts` | Khởi động: `bootstrapService({ module, name, port })` |
+| `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) trước khi nhận request |
+| `templates/seed.ts` | Dữ liệu nạp sẵn: 4 mẫu hợp đồng (thứ tự ký) và 4 quy trình mốc theo loại hợp đồng |
+| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`) |
+| `templates/templates.controller.ts` | `GET /templates` |
+| `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
+| `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`) |
+| `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản; kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}` |
 
 ## Sơ đồ luồng
 
@@ -29,9 +37,20 @@ Luồng chính của service (Mermaid). Sửa khi đổi luồng, thêm lời g�
 ```mermaid
 sequenceDiagram
   participant W as Web (qua gateway)
-  participant S as service
-  W->>S: (endpoint)
-  S-->>W: (kết quả)
+  participant S as contract
+  participant D as DB contract
+  Note over S,D: Khởi động: nạp 4 mẫu hợp đồng, 4 quy trình mốc nếu chưa có
+  W->>S: GET /templates (token)
+  S->>D: đọc contract-templates, milestone-templates
+  S-->>W: mẫu đang dùng + quy trình mốc (của OPS và của công ty người gọi)
+  W->>S: POST /contracts (mẫu, loại, giá trị, thời hạn)
+  S->>D: đọc mẫu + quy trình mốc của loại
+  Note over S: kiểm điều khoản (trần 8%, ngày, người ký); chép mẫu (templateSnapshot); cắt mốc
+  S->>D: ghi contract-drafts (DRAFT, version 1) + nhật ký CREATE
+  S-->>W: 201 hợp đồng
+  W->>S: PATCH /contracts/{id} (version đã đọc)
+  S->>D: ghi version + 1, xoá xác nhận, cắt lại mốc nếu đổi loại/thời hạn/giá trị
+  S-->>W: 200 / 409 VERSION_CONFLICT / 422
 ```
 
 ## Dữ liệu sở hữu
@@ -40,9 +59,9 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
-| contract-templates | Mẫu hợp đồng, các giai đoạn mốc theo loại | chưa |
-| contract-drafts | Bản hợp đồng đang soạn, có phiên bản | chưa |
-| milestone-templates | Mốc dự kiến của bản nháp | chưa |
+| contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định (4 mẫu nạp sẵn) | chưa |
+| contract-drafts | Hợp đồng từ lúc soạn: điều khoản, `state`, `version`, `templateSnapshot`, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
+| milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
 | comments | Bình luận rà soát | chưa |
 | confirmations | Xác nhận điều khoản của từng bên | chưa |
 
@@ -55,7 +74,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | Phương thức, đường dẫn | Quyền | Lỗi nghiệp vụ |
 | --- | --- | --- |
 | `GET /templates` | đã đăng nhập | 401 `AUTHENTICATION_REQUIRED` |
-| `POST /contracts` | `contracts:draft-write` (bên mua) | 409 `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT`; 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PENALTY_INCONSISTENT`, `INVALID_DATES`, `INVALID_SIGNER`, `SIGNERS_BOTH_SIDES`, `SIGNER_COUNT` |
+| `POST /contracts` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 409 `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT`, `WORKFLOW_UNAVAILABLE`; 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PENALTY_INCONSISTENT`, `INVALID_DATES`, `INVALID_SIGNER`, `SIGNERS_BOTH_SIDES`, `SIGNER_COUNT`, `INVALID_SUPPLIER` |
 | `GET /contracts` | `contracts:read`, thành viên hợp đồng | 400 tham số sai |
 | `GET /contracts/{id}` | thành viên hợp đồng | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
@@ -67,7 +86,8 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 
 Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. Mã lỗi theo `docs/PHAN_TICH_THIET_KE.md`
 §4: `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PAYMENT_SPLIT_INVALID` (BR-A03),
-`MILESTONE_DATES_INVALID` (BR-A04).
+`MILESTONE_DATES_INVALID` (BR-A04). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
+`GET /contracts/{id}`, `PATCH /contracts/{id}`.
 
 ## Sự kiện
 
@@ -78,6 +98,31 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 
 Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý thế nào.
 
+- Quy trình mốc: các giai đoạn được tính một lần từ `milestones.csv` của Data Pack và ghi thẳng
+  vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị), không đọc CSV lúc khởi động. Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
+- Ân hạn, phạt, trần ở Data Pack có ở cả hợp đồng và từng mốc; với 220 mốc có phạt, giá trị ở mốc
+  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng.
+- Hạn mốc bảo hành: mốc nào cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
+- Người ký: bản nháp được phép chưa có người ký; đủ 1–4 người, có cả hai bên được kiểm khi gửi
+  rà soát (việc 7). Người ký có thuộc công ty không cần dữ liệu của identity, chưa kiểm.
+- BR-A01: chỉ thành viên hợp đồng xem được bản nháp, không phải cả công ty bên mua
+  (`contracts:read` phạm vi `org` là chưa đủ), như `PHAN_TICH_THIET_KE.md` §4.
+- Cần nhóm trưởng xem: `packages/contracts` (phần nền) cho CONTRACT_OWNER, LEGAL_REVIEWER đọc và
+  tạo `contract-drafts` qua CRUD chung `/resources/contract-drafts`. Đường đó bỏ qua BR-A01 khi đọc
+  và bỏ qua mọi kiểm tra khi tạo; sửa, xoá đã bị chặn nhờ `origin: APP`. Đề xuất bỏ các quyền
+  `contract-drafts:*` của CRUD chung ở repo cha.
+- Mã hợp đồng (D5) dạng `<mã tổ chức>-<năm>-<số>`, ví dụ `B010-2026-0001`: token chỉ có mã tổ chức,
+  chưa có mã viết tắt của công ty như `NOVA`.
+
 ## Điểm thiết kế
 
 Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
+
+- Service không cần Data Pack để chạy: quy trình mốc là dữ liệu nạp sẵn, không đọc CSV lúc khởi
+  động.
+- `GET /templates` chỉ trả quy trình của `OPS` và của chính công ty người gọi, sẵn cho mẫu riêng
+  của doanh nghiệp (N2) mà không lộ mẫu của công ty khác.
+- Tổng tiền các mốc luôn đúng bằng giá trị hợp đồng: mốc cuối nhận phần dư sau khi làm tròn.
+- Sửa hợp đồng kiểm `version` hai lần (trước và trong giao dịch), hai người sửa cùng lúc thì người
+  sau nhận 409 thay vì ghi đè; mỗi lần sửa xoá các xác nhận đã có (BR-A08).
+- Lỗi điều khoản trả 422 kèm mọi trường sai một lần (`errors[]`), form đánh dấu được hết.

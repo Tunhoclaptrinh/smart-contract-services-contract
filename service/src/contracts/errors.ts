@@ -1,0 +1,38 @@
+import { UnprocessableEntityException } from "@nestjs/common";
+import type { FieldIssue } from "@sc/nest-common";
+
+/**
+ * Business error codes of contract, as in openapi.yaml (PHAN_TICH_THIET_KE.md §4); changing a code
+ * here changes it everywhere in the service.
+ */
+export const CODES = {
+  /** BR-A05: the penalty cap above the legal cap of the contract type. */
+  PENALTY_CAP: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
+  TEMPLATE_UNAVAILABLE: "CONTRACT_TEMPLATE_UNAVAILABLE",
+  VERSION_CONFLICT: "VERSION_CONFLICT",
+  LOCKED: "CONTRACT_LOCKED",
+  NOT_FOUND: "RECORD_NOT_FOUND",
+  SIGNER_COUNT: "SIGNER_COUNT",
+  SIGNERS_BOTH_SIDES: "SIGNERS_BOTH_SIDES",
+  INVALID_SIGNER: "INVALID_SIGNER",
+  INVALID_SUPPLIER: "INVALID_SUPPLIER",
+  WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
+} as const;
+
+/** Codes of the chassis' draftProblems renamed to this service's set. */
+const RENAMED: Record<string, string> = {
+  PENALTY_OVER_LEGAL_CAP: CODES.PENALTY_CAP,
+};
+
+/**
+ * 422 with every field problem; `code` is the most important one (the legal cap first, since it
+ * is the rule a reader looks for), the rest are listed in `errors`.
+ */
+export function unprocessable(problems: Record<string, string>) {
+  const errors: FieldIssue[] = Object.entries(problems).map(
+    ([field, code]) => ({ field, code: RENAMED[code] ?? code }),
+  );
+  const first =
+    errors.find((issue) => issue.code === CODES.PENALTY_CAP) ?? errors[0];
+  return new UnprocessableEntityException({ message: first.code, errors });
+}

@@ -74,17 +74,17 @@ paths:
         "403":
           {
             $ref: "#/components/responses/Problem",
-            description: "FORBIDDEN (not a buyer drafter)",
+            description: "PERMISSION_DENIED (not a buyer drafter)",
           }
         "409":
           {
             $ref: "#/components/responses/Problem",
-            description: "CONTRACT_TEMPLATE_UNAVAILABLE, VERSION_CONFLICT (template changed since it was read)",
+            description: "CONTRACT_TEMPLATE_UNAVAILABLE, VERSION_CONFLICT (template changed since it was read), WORKFLOW_UNAVAILABLE (no milestone workflow for the type)",
           }
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -170,7 +170,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT",
+            description: "as POST /contracts: PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER",
           }
   /contracts/{id}/milestones:
     parameters:
@@ -566,9 +566,10 @@ components:
         documentBody: { type: string, maxLength: 50000 }
         signers:
           type: array
-          minItems: 1
           maxItems: 4
-          description: Signing order; both parties when there is more than one signer
+          description: >
+            Signing order; both parties when there is more than one signer, each person once. A
+            draft may have none yet; SUBMIT_REVIEW requires one to four.
           items: { $ref: "#/components/schemas/Signer" }
     ContractInput:
       allOf:

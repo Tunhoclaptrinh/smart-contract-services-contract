@@ -1,0 +1,342 @@
+// /contracts over HTTP on the built service (TV2 task 5): create from a template, BR-A01
+// visibility, BR-A05 legal cap, signers, optimistic versions and milestone cutting.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { signActorToken } from "../../packages/nest-common/dist/index.js";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const dataDir = mkdtempSync(join(tmpdir(), "contract-drafts-"));
+const port = 3600 + Math.floor(Math.random() * 300);
+const base = `http://127.0.0.1:${port}/api/v1`;
+let child;
+
+before(async () => {
+  child = spawn(process.execPath, ["service/dist/main.js"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      STORAGE_DRIVER: "file",
+      DATA_DIR: dataDir,
+      API_PORT: String(port),
+      NODE_ENV: "development",
+    },
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 80; i++) {
+    const ok = await fetch(`${base}/health`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) return;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error("contract did not start");
+});
+after(() => {
+  child.kill();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const actor = (id, role, organizationId) =>
+  signActorToken({
+    id,
+    email: `${id}@example.test`,
+    displayName: id,
+    role,
+    organizationId,
+    roleChipOrganization: organizationId,
+    partyId: null,
+    title: "",
+    permissions: [],
+  });
+const owner = actor("u-owner", "CONTRACT_OWNER", "B010");
+const colleague = actor("u-legal", "LEGAL_REVIEWER", "B010");
+const supplier = actor("u-supplier", "SUPPLIER", "S015");
+const stranger = actor("u-other", "CONTRACT_OWNER", "B020");
+
+const call = (method, path, token, body) =>
+  fetch(`${base}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body && { "content-type": "application/json" }),
+    },
+    body: body && JSON.stringify(body),
+  });
+const draft = (overrides = {}) => ({
+  templateId: "BUYER_FIRST",
+  templateVersion: 1,
+  title: "Cung cấp máy tính",
+  type: "GOODS_SUPPLY",
+  supplierId: "S015",
+  valueMillion: "1234.57",
+  startDate: "2026-12-01",
+  endDate: "2027-03-01",
+  ...overrides,
+});
+const create = (overrides, token = owner) =>
+  call("POST", "/contracts", token, draft(overrides));
+const cents = (value) => BigInt(value.replace(".", ""));
+
+test("a buyer drafts from a template: DRAFT, version 1, a code, the template copied", async () => {
+  const res = await create();
+  assert.equal(res.status, 201);
+  const { data } = await res.json();
+  assert.match(data.code, /^B010-\d{4}-\d{4}$/);
+  assert.equal(data.id, data.code);
+  assert.equal(data.state, "DRAFT");
+  assert.equal(data.version, 1);
+  assert.equal(data.organizationId, "B010");
+  assert.deepEqual(data.templateSnapshot, {
+    id: "BUYER_FIRST",
+    version: 1,
+    name: "Bên mua ký trước",
+    documentBody: "",
+  });
+  // Terms the caller left out come from the template.
+  assert.equal(data.graceDays, 5);
+  assert.equal(data.penaltyRatePct, "0.10");
+  assert.equal(data.maxPenaltyPct, "8.00");
+  assert.equal(data.approvalPolicy, "SINGLE_BUYER_APPROVAL");
+  assert.deepEqual(data.members, [
+    { userId: "u-owner", party: "BUYER", role: "CONTRACT_OWNER", duties: [] },
+  ]);
+  assert.deepEqual(data.confirmations, []);
+});
+
+test("milestones are cut from the workflow of the type and total the contract value (BR-A03)", async () => {
+  const { data } = await (await create()).json();
+  assert.equal(data.workflowTemplate, "WF_GOODS_4STAGE");
+  assert.deepEqual(
+    data.milestones.map((m) => [m.sequence, m.type, m.paymentPercent]),
+    [
+      [1, "SIGNING", "20.00"],
+      [2, "DELIVERY", "40.00"],
+      [3, "ACCEPTANCE", "30.00"],
+      [4, "WARRANTY", "10.00"],
+    ],
+  );
+  const total = data.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n);
+  assert.equal(total, cents("1234.57"), "amounts total the value exactly");
+  // Due dates inside the period, not decreasing, the last one on the end date (BR-A04).
+  const dates = data.milestones.map((m) => m.dueDate);
+  assert.deepEqual([...dates].sort(), dates);
+  assert.ok(dates[0] >= "2026-12-01");
+  assert.equal(dates.at(-1), "2027-03-01");
+});
+
+test("BR-A05: a penalty cap above the legal 8% is 422 with the field", async () => {
+  const res = await create({ maxPenaltyPct: "10.00" });
+  assert.equal(res.status, 422);
+  assert.match(res.headers.get("content-type"), /problem\+json/);
+  const body = await res.json();
+  assert.equal(body.code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+  assert.deepEqual(
+    body.errors.find((e) => e.field === "maxPenaltyPct"),
+    { field: "maxPenaltyPct", code: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT" },
+  );
+});
+
+test("a rate without a cap, or an end before the start, is 422 with every problem", async () => {
+  const res = await create({
+    penaltyRatePct: "0.10",
+    maxPenaltyPct: "0",
+    endDate: "2026-11-01",
+  });
+  assert.equal(res.status, 422);
+  const fields = (await res.json()).errors.map((e) => `${e.field}:${e.code}`);
+  assert.ok(fields.includes("maxPenaltyPct:PENALTY_INCONSISTENT"), fields);
+  assert.ok(fields.includes("endDate:INVALID_DATES"), fields);
+});
+
+test("a template that is not active, or changed since it was read, is 409", async () => {
+  const gone = await create({ templateId: "NO_SUCH_TEMPLATE" });
+  assert.equal(gone.status, 409);
+  assert.equal((await gone.json()).code, "CONTRACT_TEMPLATE_UNAVAILABLE");
+  const stale = await create({ templateVersion: 2 });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+});
+
+test("signers: one to four, both parties when several, each person once", async () => {
+  const buyers = await create({
+    signers: [
+      { party: "BUYER", userId: "u-owner" },
+      { party: "BUYER", userId: "u-legal" },
+    ],
+  });
+  assert.equal(buyers.status, 422);
+  assert.equal((await buyers.json()).code, "SIGNERS_BOTH_SIDES");
+  const five = await create({
+    signers: ["a", "b", "c", "d", "e"].map((id, i) => ({
+      party: i ? "SUPPLIER" : "BUYER",
+      userId: id,
+    })),
+  });
+  assert.equal((await five.json()).code, "SIGNER_COUNT");
+  const twice = await create({
+    signers: [
+      { party: "BUYER", userId: "u-owner" },
+      { party: "SUPPLIER", userId: "u-owner" },
+    ],
+  });
+  assert.equal((await twice.json()).code, "INVALID_SIGNER");
+  const ok = await create({
+    signers: [
+      { party: "BUYER", userId: "u-owner" },
+      { party: "SUPPLIER", userId: "u-supplier" },
+    ],
+  });
+  assert.equal(ok.status, 201);
+});
+
+test("the supplier cannot be the buyer's own company", async () => {
+  const res = await create({ supplierId: "B010" });
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).code, "INVALID_SUPPLIER");
+});
+
+test("only buyer drafters create: a supplier gets 403", async () => {
+  const res = await create({}, supplier);
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, "PERMISSION_DENIED");
+});
+
+test("malformed bodies are 400 with the field, unknown fields refused", async () => {
+  const res = await create({ valueMillion: "abc", hacked: true });
+  assert.equal(res.status, 400);
+  const fields = (await res.json()).errors.map((e) => e.field);
+  assert.ok(fields.includes("valueMillion"), fields);
+  assert.ok(fields.includes("hacked"), fields);
+});
+
+test("BR-A01: only members see a draft; the supplier and other people get 404", async () => {
+  const { data } = await (await create({ title: "Hợp đồng riêng tư" })).json();
+  const mine = await call("GET", `/contracts/${data.id}`, owner);
+  assert.equal(mine.status, 200);
+  for (const [who, token] of [
+    ["colleague who is not a member", colleague],
+    ["supplier before review", supplier],
+    ["another company", stranger],
+  ]) {
+    const res = await call("GET", `/contracts/${data.id}`, token);
+    assert.equal(res.status, 404, who);
+    assert.equal((await res.json()).code, "RECORD_NOT_FOUND", who);
+  }
+  const unknown = await call("GET", "/contracts/NOPE", owner);
+  assert.equal(unknown.status, 404);
+
+  const listed = await (await call("GET", "/contracts", owner)).json();
+  assert.ok(listed.data.items.some((item) => item.id === data.id));
+  const hidden = await (await call("GET", "/contracts", stranger)).json();
+  assert.equal(hidden.data.total, 0);
+});
+
+test("the list filters by status and text and pages", async () => {
+  await create({ title: "Bảo trì máy chủ", type: "MAINTENANCE" });
+  const found = await (
+    await call("GET", "/contracts?search=b%E1%BA%A3o%20tr%C3%AC", owner)
+  ).json();
+  assert.ok(found.data.items.length >= 1);
+  assert.ok(found.data.items.every((i) => /bảo trì/i.test(i.title)));
+  const none = await (
+    await call("GET", "/contracts?status=ACTIVE", owner)
+  ).json();
+  assert.equal(none.data.total, 0);
+  const paged = await (
+    await call("GET", "/contracts?page=1&pageSize=2", owner)
+  ).json();
+  assert.equal(paged.data.items.length, 2);
+  assert.ok(paged.data.total > 2);
+  const bad = await call("GET", "/contracts?status=NOPE", owner);
+  assert.equal(bad.status, 400);
+});
+
+test("the generic /resources CRUD cannot edit or delete a draft (managed origin)", async () => {
+  const { data } = await (await create()).json();
+  const edit = await call(
+    "PATCH",
+    `/resources/contract-drafts/${data.id}`,
+    owner,
+    { version: 1, title: "Sửa lén qua CRUD chung" },
+  );
+  assert.equal(edit.status, 403);
+  assert.equal((await edit.json()).code, "MANAGED_RECORD");
+  const remove = await call(
+    "DELETE",
+    `/resources/contract-drafts/${data.id}`,
+    owner,
+  );
+  assert.equal(remove.status, 403);
+  assert.equal((await remove.json()).code, "MANAGED_RECORD");
+  const still = await (
+    await call("GET", `/contracts/${data.id}`, owner)
+  ).json();
+  assert.equal(still.data.title, "Cung cấp máy tính");
+});
+
+test("PATCH changes only the fields sent; the others and the milestones stay", async () => {
+  const { data } = await (await create({ graceDays: 7 })).json();
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    title: "Chỉ đổi tên",
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.title, "Chỉ đổi tên");
+  assert.equal(after.version, 2);
+  for (const key of [
+    "graceDays",
+    "valueMillion",
+    "startDate",
+    "endDate",
+    "maxPenaltyPct",
+    "templateSnapshot",
+    "milestones",
+  ])
+    assert.deepEqual(after[key], data[key], key);
+});
+
+test("PATCH needs the version read; an edit raises it and a new type cuts new milestones", async () => {
+  const { data } = await (await create()).json();
+  const stale = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 9,
+    title: "Đổi tên",
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    type: "SOFTWARE_IMPLEMENTATION",
+    valueMillion: "2000",
+  });
+  assert.equal(edited.status, 200);
+  const after = (await edited.json()).data;
+  assert.equal(after.version, 2);
+  assert.equal(after.valueMillion, "2000.00");
+  assert.equal(after.workflowTemplate, "WF_SOFTWARE_5STAGE");
+  assert.equal(after.milestones.length, 5);
+  assert.equal(
+    after.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n),
+    cents("2000.00"),
+  );
+
+  const capped = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    maxPenaltyPct: "9",
+  });
+  assert.equal(capped.status, 422);
+  assert.equal((await capped.json()).code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+
+  const outsider = await call("PATCH", `/contracts/${data.id}`, colleague, {
+    version: 2,
+    title: "Không phải thành viên",
+  });
+  assert.equal(outsider.status, 404);
+});
