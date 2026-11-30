@@ -5,6 +5,10 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Tiền theo đồng đầy đủ (D3, `money-vnd.v1`): `valueVnd` thay `valueMillion` ở hợp đồng và mẫu,
+  `plannedVnd` ở từng mốc; chia tiền mốc bằng hàm chung `money.ts`; bản ghi cũ theo triệu đổi một
+  lần lúc khởi động; test `service/test/money.test.mjs`, `service/test/templates.test.mjs`.
+
 - Đồng bộ mã lỗi trần phạt `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` trong `contracts.service.ts` và bỏ ánh xạ tạm `PENALTY_OVER_LEGAL_CAP` trong `errors.ts`.
 
 - Lãi chậm trả (P2, Điều 306): bản nháp mới đề xuất 30 ngày, 10,00%/năm; `null` cả hai thì không
