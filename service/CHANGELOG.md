@@ -5,6 +5,30 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Lãi chậm trả (P2, Điều 306): bản nháp mới đề xuất 30 ngày, 10,00%/năm; `null` cả hai thì không
+  có; lãi suất chuẩn hoá hai chữ số; test `service/test/contracts.test.mjs`.
+
+- Hồ sơ pháp lý theo loại hợp đồng (P1): `legalProfile` trên hợp đồng, trần phạt BR-A05 theo hồ sơ
+  (thương mại 8%, Điều 301); test `service/test/legal.test.mjs`, `service/test/contracts.test.mjs`.
+
+- Phát `contract.review_requested` (gửi rà soát) và `contract.agreed` (hai bên xác nhận) qua outbox,
+  cùng giao dịch với bước chuyển; test `service/test/events.test.mjs`, `service/test/contracts.test.mjs`.
+
+- `GET`, `POST /contracts/{id}/comments`: bình luận rà soát của thành viên, chỉ thêm, đóng từ AGREED;
+  test `service/test/contracts.test.mjs`.
+
+- `POST /contracts/{id}/transitions`: máy trạng thái (BR-A02); gửi rà soát kiểm lại mốc, nhiệm vụ,
+  người ký; bên bán yêu cầu sửa (bắt buộc lý do); hai bên
+  xác nhận cùng phiên bản thì AGREED (BR-A08); signing khoá, mở khoá, kích hoạt; huỷ kèm lý do; test `service/test/review.test.mjs`, `service/test/contracts.test.mjs`.
+
+- `PUT /contracts/{id}/members`: thành viên và nhiệm vụ trên từng mốc; mốc nào cũng có người thực
+  hiện, chứng từ đúng bên (BR-A06), không vừa thực hiện vừa duyệt (BR-A07); test
+  `service/test/members.test.mjs`, `service/test/contracts.test.mjs`.
+
+- `PUT /contracts/{id}/milestones`: sửa tỷ lệ, hạn, chứng từ, phạt, duyệt của từng mốc; tổng
+  100,00% (BR-A03), hạn trong thời hạn và không giảm (BR-A04), tiền tính lại luôn bằng giá trị hợp
+  đồng; test `service/test/milestones.test.mjs`, `service/test/contracts.test.mjs`.
+
 - `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`: soạn hợp
   đồng từ mẫu, mốc cắt từ quy trình của loại, chỉ thành viên xem (BR-A01), trần phạt 8% (BR-A05),
   sửa theo phiên bản; test HTTP `service/test/contracts.test.mjs`.

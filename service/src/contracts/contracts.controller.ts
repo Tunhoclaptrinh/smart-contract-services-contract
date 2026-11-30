@@ -2,18 +2,28 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
-import { CreateContractDto, ListContractsDto, UpdateContractDto } from "./dto";
+import {
+  CommentDto,
+  CreateContractDto,
+  ListContractsDto,
+  TransitionDto,
+  UpdateContractDto,
+  UpdateMembersDto,
+  UpdateMilestonesDto,
+} from "./dto";
 
 /**
  * /contracts (openapi.yaml). Buyer drafters (`contracts:draft-write`: CONTRACT_OWNER,
- * LEGAL_REVIEWER) create and edit; reading needs `contracts:read` and membership (BR-A01).
+ * LEGAL_REVIEWER) create and edit, `contracts:digitize` corrects the milestones; reading needs `contracts:read` and membership (BR-A01).
  */
 @Controller("contracts")
 export class ContractsController {
@@ -45,5 +55,54 @@ export class ContractsController {
     @Body() body: UpdateContractDto,
   ) {
     return this.contracts.update(actor, id, body);
+  }
+
+  // Correcting milestones is digitising the terms, hence contracts:digitize.
+  @Put(":id/milestones")
+  @RequirePermission("contracts:digitize")
+  updateMilestones(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: UpdateMilestonesDto,
+  ) {
+    return this.contracts.updateMilestones(actor, id, body);
+  }
+
+  @Put(":id/members")
+  @RequirePermission("contracts:draft-write")
+  updateMembers(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: UpdateMembersDto,
+  ) {
+    return this.contracts.updateMembers(actor, id, body);
+  }
+
+  // Who may take each action is checked by the service (party, role); reading is the floor.
+  @Post(":id/transitions")
+  @HttpCode(200)
+  @RequirePermission("contracts:read")
+  transition(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: TransitionDto,
+  ) {
+    return this.contracts.transition(actor, id, body);
+  }
+
+  @Get(":id/comments")
+  @RequirePermission("contracts:read")
+  comments(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.contracts.comments(actor, id);
+  }
+
+  @Post(":id/comments")
+  @RequirePermission("contracts:read")
+  comment(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: CommentDto,
+  ) {
+    return this.contracts.comment(actor, id, body);
   }
 }

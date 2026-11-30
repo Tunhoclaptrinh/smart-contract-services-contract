@@ -84,7 +84,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -199,7 +199,11 @@ paths:
                   items: { $ref: "#/components/schemas/MilestoneInput" }
       responses:
         "200": { $ref: "#/components/responses/Contract" }
-        "400": { $ref: "#/components/responses/Invalid" }
+        "400":
+          {
+            $ref: "#/components/responses/Invalid",
+            description: "malformed body, an unknown or repeated document type",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -209,7 +213,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID (BR-A03: shares must total 100.00 and amounts the contract value), MILESTONE_DATES_INVALID (BR-A04: within the period, not decreasing), PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), MILESTONE_EDIT_INVALID (a sequence missing, repeated or unknown), INVALID_EVENTS",
+            description: "PAYMENT_SPLIT_INVALID (BR-A03: shares positive and totalling 100.00), MILESTONE_DATES_INVALID (BR-A04: within the period, not decreasing), MILESTONE_EDIT_INVALID (a sequence missing, repeated or unknown)",
           }
   /contracts/{id}/members:
     parameters:
@@ -218,10 +222,12 @@ paths:
       tags: [contracts]
       summary: Replace the members of a draft and their milestone duties
       description: >
-        Members see and discuss the contract. Each milestone needs one executor (BR-A06) and nobody
-        both executes and approves the same milestone (BR-A07, separation of duties). Members are
-        read from the caller's token and identity events; contract does not call identity.
-        Assignment by person or by role is to be confirmed with the lead.
+        Replaces the whole member list. Members see and discuss the contract (the supplier's once it
+        is sent for review, BR-A01). Every milestone needs at least one executor and a member only
+        submits documents of their own party (BR-A06); nobody both executes and approves the same
+        milestone (BR-A07, separation of duties). The caller must stay a member. Duties are given
+        per person; contract does not call identity, so people are not checked against it.
+        Raises `version` and voids confirmations (BR-A08).
       requestBody:
         required: true
         content:
@@ -239,6 +245,11 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Contract" }
         "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (not a buyer drafter)",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -248,7 +259,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "EXECUTOR_MISSING (BR-A06), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a signer is not a member, a member of a third organization)",
+            description: "EXECUTOR_MISSING (BR-A06: a milestone without executor), EVENT_WRONG_SIDE (BR-A06: a document of the other party), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a person twice, a duty on an unknown milestone or twice, the caller left out)",
           }
   /contracts/{id}/transitions:
     parameters:
@@ -265,6 +276,7 @@ paths:
         confirmed that version (BR-A08); CANCEL DRAFT|IN_REVIEW|CHANGES_REQUESTED|AGREED →
         CANCELLED (buyer); LOCK AGREED → SIGNING, UNLOCK SIGNING → AGREED (compensation) and
         ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
+        A transition keeps `version` (it changes the state, not the terms).
         Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
         through the outbox.
       requestBody:
@@ -289,7 +301,7 @@ paths:
         "403":
           {
             $ref: "#/components/responses/Problem",
-            description: "FORBIDDEN (action not allowed to the caller's party or role)",
+            description: "PERMISSION_DENIED (action not allowed to the caller's party or role)",
           }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
@@ -300,7 +312,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, SOD_CONFLICT (checked again on SUBMIT_REVIEW), REASON_REQUIRED",
+            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), REASON_REQUIRED",
           }
   /contracts/{id}/comments:
     parameters:
@@ -344,6 +356,11 @@ paths:
                   - properties:
                       { data: { $ref: "#/components/schemas/Comment" } }
         "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (a member of neither the buyer's nor the supplier's company)",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -561,7 +578,7 @@ components:
         latePaymentRatePct:
           {
             type: [string, "null"],
-            description: "per year, 0–100; set together with paymentTermDays",
+            description: "per year, 0–100; set together with paymentTermDays (late payment, Luật Thương mại 2005, Điều 306). POST: both left out → 30 days, 10.00 proposed; both null → no payment terms",
           }
         documentBody: { type: string, maxLength: 50000 }
         signers:
@@ -642,7 +659,13 @@ components:
         role: { type: string, example: CONTRACT_OWNER }
         duties:
           type: array
+          maxItems: 16
           items: { $ref: "#/components/schemas/MilestoneDuty" }
+        eventTypes:
+          type: array
+          description: "documents this member submits; each belongs to one party (BR-A06)"
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/EventType" }
     Confirmation:
       type: object
       properties:
@@ -693,6 +716,12 @@ components:
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
             reviewerId: { type: string }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+            legalProfile:
+              {
+                type: string,
+                enum: [COMMERCIAL],
+                description: "from the contract type (P1); COMMERCIAL caps the penalty at 8% (Luật Thương mại 2005, Điều 301)",
+              }
             graceDays: { type: integer }
             penaltyRatePct: { $ref: "#/components/schemas/Percent" }
             maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
@@ -712,6 +741,21 @@ components:
               type: array
               description: Confirmations of the current version only
               items: { $ref: "#/components/schemas/Confirmation" }
+            changeRequest:
+              type: object
+              nullable: true
+              description: "the last REQUEST_CHANGES of the supplier"
+              properties:
+                userId: { type: string }
+                reason: { type: string }
+                requestedAt: { type: string, format: date-time }
+            cancelReason:
+              {
+                type: string,
+                nullable: true,
+                description: "reason given with CANCEL",
+              }
+            activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
     Contract:

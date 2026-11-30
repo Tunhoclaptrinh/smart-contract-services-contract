@@ -1,0 +1,125 @@
+/**
+ * Members of a contract and their duties on each milestone (PHAN_TICH_THIET_KE.md §4, BR-A06 and
+ * BR-A07). A member is a person of one party; a duty says they carry out (EXECUTOR) or approve
+ * (APPROVER) a milestone; `eventTypes` are the documents they submit.
+ */
+
+export type Party = "BUYER" | "SUPPLIER";
+export type Duty = "EXECUTOR" | "APPROVER";
+
+export interface Member {
+  userId: string;
+  party: Party;
+  role?: string;
+  duties: { sequence: number; duty: Duty }[];
+  eventTypes?: string[];
+}
+
+export const MEMBER_CODES = {
+  /** A person listed twice, a duty on an unknown milestone or given twice, the editor left out. */
+  INVALID: "INVALID_MEMBER",
+  /** BR-A06: a milestone nobody carries out. */
+  EXECUTOR_MISSING: "EXECUTOR_MISSING",
+  /** BR-A06: a member submitting a document that belongs to the other party. */
+  EVENT_WRONG_SIDE: "EVENT_WRONG_SIDE",
+  /** BR-A07: the same person carrying out and approving one milestone. */
+  SOD_CONFLICT: "SOD_CONFLICT",
+} as const;
+
+/**
+ * The party that submits each business document (BR-A06, as in the decision policy pack
+ * `case4_btc.json`): the buyer confirms, the supplier delivers and invoices.
+ */
+export const EVENT_SIDE: Record<string, Party> = {
+  CONTRACT_SIGNED: "BUYER",
+  KICKOFF_CONFIRMED: "BUYER",
+  REQUIREMENTS_APPROVED: "BUYER",
+  UAT_PASSED: "BUYER",
+  ACCEPTANCE: "BUYER",
+  DELIVERY: "SUPPLIER",
+  INVOICE: "SUPPLIER",
+  GO_LIVE: "SUPPLIER",
+  SERVICE_ACTIVATED: "SUPPLIER",
+  SERVICE_COMPLETED: "SUPPLIER",
+  WARRANTY_COMPLETED: "SUPPLIER",
+};
+
+/**
+ * Problems of the member list itself, keyed by field (`members.<index>...`): each person once,
+ * duties only on milestones of the contract and each at most once, and the editor still a member
+ * (else they would lose sight of the draft, BR-A01).
+ */
+export function memberProblems(
+  members: Member[],
+  sequences: number[],
+  editorId: string,
+): Record<string, string> {
+  const problems: Record<string, string> = {};
+  const seen = new Set<string>();
+  members.forEach((member, index) => {
+    const id = member.userId.trim();
+    if (!id || seen.has(id))
+      problems[`members.${index}.userId`] = MEMBER_CODES.INVALID;
+    seen.add(id);
+    const duties = member.duties.map((duty) => `${duty.sequence}:${duty.duty}`);
+    if (
+      new Set(duties).size !== duties.length ||
+      !member.duties.every((duty) => sequences.includes(duty.sequence))
+    )
+      problems[`members.${index}.duties`] = MEMBER_CODES.INVALID;
+  });
+  if (!seen.has(editorId)) problems.members = MEMBER_CODES.INVALID;
+  return problems;
+}
+
+/**
+ * BR-A06: every document type belongs to exactly one party, so a member only submits documents of
+ * their own party (`EVENT_SIDE`); and every milestone has at least one person carrying it out.
+ */
+export function executorProblems(
+  members: Member[],
+  milestones: { sequence: number }[],
+): Record<string, string> {
+  const problems: Record<string, string> = {};
+  members.forEach((member, index) => {
+    if (
+      (member.eventTypes ?? []).some(
+        (type) => EVENT_SIDE[type] !== member.party,
+      )
+    )
+      problems[`members.${index}.eventTypes`] = MEMBER_CODES.EVENT_WRONG_SIDE;
+  });
+  milestones.forEach((milestone, index) => {
+    const carried = members.some((member) =>
+      member.duties.some(
+        (duty) =>
+          duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
+      ),
+    );
+    if (!carried)
+      problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_MISSING;
+  });
+  return problems;
+}
+
+/**
+ * BR-A07, separation of duties: nobody approves a milestone they carry out, so a person never
+ * signs off their own work.
+ */
+export function sodProblems(members: Member[]): Record<string, string> {
+  const problems: Record<string, string> = {};
+  members.forEach((member, index) => {
+    const executes = new Set(
+      member.duties
+        .filter((duty) => duty.duty === "EXECUTOR")
+        .map((duty) => duty.sequence),
+    );
+    if (
+      member.duties.some(
+        (duty) => duty.duty === "APPROVER" && executes.has(duty.sequence),
+      )
+    )
+      problems[`members.${index}.duties`] = MEMBER_CODES.SOD_CONFLICT;
+  });
+  return problems;
+}

@@ -1,7 +1,10 @@
 import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -13,6 +16,7 @@ import {
   Min,
   ValidateNested,
 } from "class-validator";
+import { ACTIONS, type Action } from "./transitions";
 
 /**
  * Request bodies of /contracts (first layer: shape, openapi.yaml). ContractsService checks the
@@ -39,6 +43,21 @@ export const CONTRACT_STATES = [
   "SIGNING",
   "ACTIVE",
   "CANCELLED",
+] as const;
+
+/** Business documents a milestone may require (openapi.yaml `EventType`). */
+export const EVENT_TYPES = [
+  "CONTRACT_SIGNED",
+  "KICKOFF_CONFIRMED",
+  "REQUIREMENTS_APPROVED",
+  "UAT_PASSED",
+  "ACCEPTANCE",
+  "DELIVERY",
+  "INVOICE",
+  "GO_LIVE",
+  "SERVICE_ACTIVATED",
+  "SERVICE_COMPLETED",
+  "WARRANTY_COMPLETED",
 ] as const;
 
 const DECIMAL = /^\d{1,7}(?:[.,]\d{1,2})?$/;
@@ -111,4 +130,83 @@ export class ListContractsDto {
   @Min(1)
   @Max(100)
   pageSize?: number;
+}
+
+export class MilestoneDutyDto {
+  @IsInt() @Min(1) @Max(8) sequence!: number;
+  @IsIn(["EXECUTOR", "APPROVER"]) duty!: "EXECUTOR" | "APPROVER";
+}
+
+/** One member of PUT /contracts/{id}/members (openapi.yaml `Member`). */
+export class MemberDto {
+  @IsString() @MaxLength(60) userId!: string;
+  @IsIn(["BUYER", "SUPPLIER"]) party!: "BUYER" | "SUPPLIER";
+  @IsOptional() @IsString() @MaxLength(60) role?: string;
+
+  @IsArray()
+  @ArrayMaxSize(16)
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneDutyDto)
+  duties!: MilestoneDutyDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(11)
+  @ArrayUnique()
+  @IsIn(EVENT_TYPES, { each: true })
+  eventTypes?: string[];
+}
+
+/** PUT /contracts/{id}/members: the whole member list, and the version read. */
+export class UpdateMembersDto {
+  @IsInt() @Min(1) version!: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => MemberDto)
+  members!: MemberDto[];
+}
+
+/** One milestone of PUT /contracts/{id}/milestones (openapi.yaml `MilestoneInput`). */
+export class MilestoneEditDto {
+  @IsInt() @Min(1) @Max(8) sequence!: number;
+  @IsString() @Matches(DECIMAL) paymentPercent!: string;
+  @IsString() @Matches(ISO_DATE) dueDate!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(6)
+  @ArrayUnique()
+  @IsIn(EVENT_TYPES, { each: true })
+  eventTypes?: string[];
+
+  @IsOptional() @IsBoolean() latePenalty?: boolean;
+  @IsOptional() @IsIn(["CONTRACT", "NONE"]) approval?: "CONTRACT" | "NONE";
+}
+
+/** PUT /contracts/{id}/milestones: every milestone of the workflow, and the version read. */
+export class UpdateMilestonesDto {
+  @IsInt() @Min(1) version!: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneEditDto)
+  milestones!: MilestoneEditDto[];
+}
+
+/** POST /contracts/{id}/transitions: the action, the version acted on, an optional reason. */
+export class TransitionDto {
+  @IsIn(ACTIONS) action!: Action;
+  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
+}
+
+/** POST /contracts/{id}/comments: some text, not only spaces. */
+export class CommentDto {
+  @IsString() @MaxLength(2000) @Matches(/\S/) text!: string;
 }

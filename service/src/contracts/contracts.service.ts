@@ -1,11 +1,16 @@
+import { randomUUID } from "node:crypto";
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import {
   BaseService,
+  can,
   draftProblems,
+  enqueue,
+  OUTBOX,
   Repository,
   type Actor,
   type RecordEntity,
@@ -14,34 +19,83 @@ import { TemplatesService } from "../templates/templates.service";
 import type { Stage } from "./schedule";
 import { cutMilestones } from "./schedule";
 import {
+  applyMilestoneEdits,
+  milestoneProblems,
+  type Milestone,
+} from "./milestones";
+import {
+  executorProblems,
+  memberProblems,
+  sodProblems,
+  type Member,
+  type Party,
+} from "./members";
+import { transitionEvents } from "./events";
+import {
+  DEFAULT_PAYMENT_TERMS,
+  legalProfileOf,
+  penaltyCapProblems,
+} from "./legal";
+import { reviewProblems } from "./review";
+import { canTransition, TRANSITIONS, type Action } from "./transitions";
+import {
+  type CommentDto,
   type CreateContractDto,
   type ListContractsDto,
   type SignerDto,
+  type TransitionDto,
   type UpdateContractDto,
+  type UpdateMembersDto,
+  type UpdateMilestonesDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
+/**
+ * Review comments, one record each. Not declared in resources.json on purpose: the generic
+ * /resources CRUD would list every contract's comments, past BR-A01.
+ */
+export const COMMENTS = "comments";
+/** States in which the parties still discuss the terms; from AGREED on the thread is closed. */
+const COMMENTABLE = new Set(["DRAFT", "IN_REVIEW", "CHANGES_REQUESTED"]);
 /** States in which the terms may still change (PHAN_TICH_THIET_KE.md §5.1). */
 const EDITABLE = new Set(["DRAFT", "CHANGES_REQUESTED"]);
 const MAX_SIGNERS = 4;
 
 type Signer = { party: "BUYER" | "SUPPLIER"; userId: string };
-type Member = {
+type Confirmation = {
+  party: Party;
+  organizationId: string;
   userId: string;
-  party: "BUYER" | "SUPPLIER";
-  role?: string;
-  duties: { sequence: number; duty: "EXECUTOR" | "APPROVER" }[];
+  contractVersion: number;
+  confirmedAt: string;
 };
 
+/** A stale version: a confirmation of terms that changed is reset (BR-A08), else a conflict. */
+const staleCode = (action: Action) =>
+  action === "CONFIRM" ? CODES.CONFIRMATION_RESET : CODES.VERSION_CONFLICT;
+
 /**
- * BR-A01: only members see a contract, and the supplier's members only once it has left DRAFT
- * (it is sent for review). Anyone else gets 404, so its existence is not revealed.
+ * BR-A01: only members see a contract, and the supplier's members only once it was sent for
+ * review (`sentForReview`, kept after a cancel; a draft cancelled before review stays the buyer's).
+ * Anyone else gets 404, so its existence is not revealed.
  */
 export function canSee(actor: Actor, row: RecordEntity) {
   const members = (row.members ?? []) as Member[];
   if (!members.some((member) => member.userId === actor.id)) return false;
-  return actor.organizationId === row.organizationId || row.state !== "DRAFT";
+  return (
+    actor.organizationId === row.organizationId || row.sentForReview === true
+  );
+}
+
+/**
+ * The party the caller acts for, from their company (never from what the client sends): the
+ * buyer's or the supplier's, none for anyone else.
+ */
+function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
+  if (actor.organizationId === row.organizationId) return "BUYER";
+  if (actor.organizationId === row.supplierId) return "SUPPLIER";
+  return undefined;
 }
 
 /**
@@ -60,7 +114,10 @@ function signerProblems(signers: Signer[] | undefined): Record<string, string> {
   return {};
 }
 
-/** The terms checked on every write: the chassis' draft rules plus signers and the supplier. */
+/**
+ * The terms checked on every write: the chassis' draft rules, the legal cap of the type's profile
+ * (BR-A05, in place of the chassis' fixed 8%), signers and the supplier.
+ */
 function termProblems(actor: Actor, terms: Record<string, unknown>) {
   const problems: Record<string, string> = {
     ...draftProblems({
@@ -76,17 +133,39 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
     }),
     ...signerProblems(terms.signers as Signer[] | undefined),
   };
+  // The shared check caps the penalty at a fixed 8%; the legal profile of the type decides instead.
+  if (problems.maxPenaltyPct === "PENALTY_OVER_LEGAL_CAP")
+    delete problems.maxPenaltyPct;
+  if (!problems.maxPenaltyPct)
+    Object.assign(
+      problems,
+      penaltyCapProblems(String(terms.type), String(terms.maxPenaltyPct)),
+    );
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
   return problems;
 }
 
+/**
+ * Members after the milestones were cut again: a duty on a milestone the new workflow does not
+ * have is dropped. Milestones left without an executor are caught when the draft is sent for
+ * review (BR-A06).
+ */
+const withoutStaleDuties = (members: Member[], sequences: number[]) =>
+  members.map((member) => ({
+    ...member,
+    duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
+  }));
+
 /** Decimal strings are stored with a dot and two decimals ("1000" → "1000.00"). */
 const money = (value: unknown) => {
   const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
 };
+
+const optionalMoney = (value: unknown) =>
+  value === null || value === undefined || value === "" ? null : money(value);
 
 @Injectable()
 export class ContractsService {
@@ -113,8 +192,17 @@ export class ContractsService {
       graceDays: input.graceDays ?? template.graceDays,
       penaltyRatePct: input.penaltyRatePct ?? template.penaltyRatePct,
       maxPenaltyPct: input.maxPenaltyPct ?? template.maxPenaltyPct,
-      paymentTermDays: input.paymentTermDays ?? null,
-      latePaymentRatePct: input.latePaymentRatePct ?? null,
+      // P2: left out together, the defaults are proposed; null states no payment terms.
+      ...(input.paymentTermDays === undefined &&
+      input.latePaymentRatePct === undefined
+        ? {
+            paymentTermDays: DEFAULT_PAYMENT_TERMS.paymentTermDays,
+            latePaymentRatePct: DEFAULT_PAYMENT_TERMS.latePaymentRatePct,
+          }
+        : {
+            paymentTermDays: input.paymentTermDays ?? null,
+            latePaymentRatePct: input.latePaymentRatePct ?? null,
+          }),
       documentBody: input.documentBody ?? template.documentBody ?? "",
       signers: input.signers,
       title: input.title.trim(),
@@ -162,9 +250,11 @@ export class ContractsService {
           origin: "APP",
           state: "DRAFT",
           ...terms,
+          legalProfile: legalProfileOf(terms.type).code,
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           signers: (terms.signers ?? []).map((signer: SignerDto) => ({
             party: signer.party,
             userId: signer.userId.trim(),
@@ -241,13 +331,7 @@ export class ContractsService {
    * type, period or value cuts the milestones again from the workflow.
    */
   async update(actor: Actor, id: string, input: UpdateContractDto) {
-    const current = await this.visible(actor, id);
-    if (current.organizationId !== actor.organizationId)
-      throw new NotFoundException(CODES.NOT_FOUND);
-    if (!EDITABLE.has(String(current.state)))
-      throw new ConflictException(CODES.LOCKED);
-    if (current.version !== input.version)
-      throw new ConflictException(CODES.VERSION_CONFLICT);
+    const current = await this.editable(actor, id, input.version);
 
     // Only the fields the caller sent: the DTO instance also carries the ones left out, as
     // undefined, which must not erase the stored terms. An explicit null still clears a field.
@@ -283,12 +367,14 @@ export class ContractsService {
           valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
+          latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
           ...(changes.signers && {
             signers: changes.signers.map((signer) => ({
               party: signer.party,
               userId: signer.userId.trim(),
             })),
           }),
+          legalProfile: legalProfileOf(String(terms.type)).code,
           ...(workflow && {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
@@ -296,6 +382,10 @@ export class ContractsService {
               valueMillion,
               String(terms.startDate),
               String(terms.endDate),
+            ),
+            members: withoutStaleDuties(
+              (row.members ?? []) as Member[],
+              (workflow.stages as Stage[]).map((stage) => stage.sequence),
             ),
           }),
           confirmations: [],
@@ -309,6 +399,301 @@ export class ContractsService {
       ],
     );
     return this.view(updated);
+  }
+
+  /**
+   * PUT /contracts/{id}/milestones: the buyer corrects the milestones cut from the workflow
+   * (BR-A03 split, BR-A04 dates). Amounts are recomputed; the version rises and the
+   * confirmations are voided (BR-A08), as for any edit of the terms.
+   */
+  async updateMilestones(actor: Actor, id: string, input: UpdateMilestonesDto) {
+    const current = await this.editable(actor, id, input.version);
+    const milestones = (current.milestones ?? []) as Milestone[];
+    const problems = milestoneProblems(milestones, input.milestones, {
+      startDate: String(current.startDate),
+      endDate: String(current.endDate),
+    });
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          milestones: applyMilestoneEdits(
+            milestones,
+            input.milestones,
+            String(row.valueMillion),
+          ),
+          confirmations: [],
+          version: row.version + 1,
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord("UPDATE", CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /**
+   * PUT /contracts/{id}/members: the buyer sets who takes part and their duty on each milestone.
+   * Every milestone needs an executor (BR-A06), nobody approves what they carry out (BR-A07).
+   * Supplier members see the contract once it is sent for review (BR-A01).
+   */
+  async updateMembers(actor: Actor, id: string, input: UpdateMembersDto) {
+    const current = await this.editable(actor, id, input.version);
+    const milestones = (current.milestones ?? []) as Milestone[];
+    const members: Member[] = input.members.map((member) => ({
+      userId: member.userId.trim(),
+      party: member.party,
+      ...(member.role && { role: member.role }),
+      duties: member.duties.map((duty) => ({
+        sequence: duty.sequence,
+        duty: duty.duty,
+      })),
+      eventTypes: member.eventTypes ?? [],
+    }));
+    const problems = {
+      ...memberProblems(
+        members,
+        milestones.map((milestone) => milestone.sequence),
+        actor.id,
+      ),
+      ...executorProblems(members, milestones),
+      ...sodProblems(members),
+    };
+    if (Object.keys(problems).length) throw unprocessable(problems);
+
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          members,
+          confirmations: [],
+          version: row.version + 1,
+          updatedAt: new Date().toISOString(),
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord("UPDATE", CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /**
+   * POST /contracts/{id}/transitions: one step of the state machine (BR-A02). The caller must see
+   * the contract (404), be of the party the action belongs to (403), take an action open from the
+   * state (409 INVALID_TRANSITION) and act on the version they read (409 VERSION_CONFLICT). A
+   * transition changes the state, not the terms, so the version stays.
+   */
+  async transition(actor: Actor, id: string, input: TransitionDto) {
+    const current = await this.visible(actor, id);
+    this.authorize(actor, current, input.action);
+    if (!canTransition(String(current.state), input.action))
+      throw new ConflictException(CODES.INVALID_TRANSITION);
+    if (current.version !== input.version)
+      throw new ConflictException(staleCode(input.action));
+    const changes = this.transitionChanges(actor, current, input);
+
+    // The outbox is written in the same transaction: the event exists if and only if the step does.
+    const updated = await this.repo.transact(
+      [CONTRACT_DRAFTS, OUTBOX],
+      (tables) => {
+        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        // Another step or edit may have landed since the checks above.
+        if (!row || row.state !== current.state)
+          throw new ConflictException(CODES.INVALID_TRANSITION);
+        if (row.version !== input.version)
+          throw new ConflictException(staleCode(input.action));
+        Object.assign(row, changes(row), {
+          updatedAt: new Date().toISOString(),
+        });
+        for (const event of transitionEvents(row, String(current.state), actor))
+          enqueue(tables, event);
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord(input.action, CONTRACT_DRAFTS, row.id, actor),
+      ],
+    );
+    return this.view(updated);
+  }
+
+  /** GET /contracts/{id}/comments: the thread, oldest first, for whoever sees the contract. */
+  async comments(actor: Actor, id: string) {
+    await this.visible(actor, id);
+    return (await this.repo.list(COMMENTS))
+      .filter((row) => row.contractId === id)
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((row) => this.commentView(row));
+  }
+
+  /**
+   * POST /contracts/{id}/comments: a member adds to the thread while the terms are discussed
+   * (409 CONTRACT_LOCKED from AGREED on, or once cancelled). Comments are never edited or removed.
+   */
+  async comment(actor: Actor, id: string, input: CommentDto) {
+    const contract = await this.visible(actor, id);
+    if (!COMMENTABLE.has(String(contract.state)))
+      throw new ConflictException(CODES.LOCKED);
+    const party = partyOf(actor, contract);
+    if (!party) throw new ForbiddenException(CODES.FORBIDDEN);
+
+    const now = new Date().toISOString();
+    const record: RecordEntity = {
+      id: randomUUID(),
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      organizationId: actor.organizationId,
+      contractId: id,
+      userId: actor.id,
+      party,
+      text: input.text.trim(),
+    };
+    await this.repo.transact(
+      [COMMENTS],
+      (tables) => {
+        tables[COMMENTS].push(record);
+        return record;
+      },
+      () => [this.base.auditRecord("CREATE", COMMENTS, record.id, actor)],
+    );
+    return this.commentView(record);
+  }
+
+  private commentView(row: RecordEntity) {
+    return {
+      id: row.id,
+      contractId: row.contractId,
+      userId: row.userId,
+      party: row.party,
+      text: row.text,
+      createdAt: row.createdAt,
+    };
+  }
+
+  /** 403 unless the caller is of the party the action belongs to (`TRANSITIONS[action].by`). */
+  private authorize(actor: Actor, row: RecordEntity, action: Action) {
+    const party = partyOf(actor, row);
+    const by = TRANSITIONS[action].by;
+    const allowed =
+      by === "BUYER"
+        ? party === "BUYER" && can(actor.role, "contracts:draft-write")
+        : by === "SUPPLIER"
+          ? party === "SUPPLIER"
+          : by === "MEMBER"
+            ? party !== undefined
+            : // SIGNING: the signing service forwards the token of a member who signs or runs
+              // the signing session (signing:sign, signing:cancel of permissions.json).
+              party !== undefined &&
+              (can(actor.role, "signing:sign") ||
+                can(actor.role, "signing:cancel"));
+    if (!allowed) throw new ForbiddenException(CODES.FORBIDDEN);
+  }
+
+  /**
+   * What an action writes, checked before the transaction and applied to the row inside it.
+   * Throws 422 when the contract is not ready for the step.
+   */
+  private transitionChanges(
+    actor: Actor,
+    current: RecordEntity,
+    input: TransitionDto,
+  ): (row: RecordEntity) => Record<string, unknown> {
+    const reason = input.reason?.trim() || null;
+    switch (input.action) {
+      case "SUBMIT_REVIEW": {
+        const problems = reviewProblems({
+          startDate: String(current.startDate),
+          endDate: String(current.endDate),
+          milestones: (current.milestones ?? []) as Milestone[],
+          members: (current.members ?? []) as Member[],
+          signers: (current.signers ?? []) as Signer[],
+        });
+        if (Object.keys(problems).length) throw unprocessable(problems);
+        // The supplier's members see the contract from now on (BR-A01); a new round of review
+        // starts with no confirmation.
+        return () => ({
+          state: TRANSITIONS.SUBMIT_REVIEW.to,
+          sentForReview: true,
+          confirmations: [],
+        });
+      }
+      case "REQUEST_CHANGES": {
+        if (!reason) throw unprocessable({ reason: CODES.REASON_REQUIRED });
+        // The buyer edits again; the confirmations of this round are void.
+        return () => ({
+          state: TRANSITIONS.REQUEST_CHANGES.to,
+          changeRequest: {
+            userId: actor.id,
+            reason,
+            requestedAt: new Date().toISOString(),
+          },
+          confirmations: [],
+        });
+      }
+      case "CONFIRM": {
+        const party = partyOf(actor, current)!;
+        // BR-A08: one confirmation per party, of this version; both parties → AGREED.
+        return (row) => {
+          const confirmations = [
+            ...((row.confirmations ?? []) as Confirmation[]).filter(
+              (item) => item.party !== party,
+            ),
+            {
+              party,
+              organizationId: actor.organizationId,
+              userId: actor.id,
+              contractVersion: row.version,
+              confirmedAt: new Date().toISOString(),
+            },
+          ];
+          const both = new Set(confirmations.map((item) => item.party)).size;
+          return {
+            confirmations,
+            ...(both === 2 && { state: TRANSITIONS.CONFIRM.to }),
+          };
+        };
+      }
+      case "CANCEL":
+        return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
+      // Signing (TV3): a session opens (terms frozen), is abandoned (compensation) or completes.
+      case "LOCK":
+      case "UNLOCK":
+        return () => ({ state: TRANSITIONS[input.action].to });
+      case "ACTIVATE":
+        return () => ({
+          state: TRANSITIONS.ACTIVATE.to,
+          activatedAt: new Date().toISOString(),
+        });
+    }
+  }
+
+  /**
+   * A draft the caller may edit now: visible to them (else 404, BR-A01), of their company (the
+   * supplier never edits the terms, 404 too), still open (409 CONTRACT_LOCKED) and at the version
+   * they read (409 VERSION_CONFLICT).
+   */
+  private async editable(actor: Actor, id: string, version: number) {
+    const current = await this.visible(actor, id);
+    if (current.organizationId !== actor.organizationId)
+      throw new NotFoundException(CODES.NOT_FOUND);
+    if (!EDITABLE.has(String(current.state)))
+      throw new ConflictException(CODES.LOCKED);
+    if (current.version !== version)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+    return current;
   }
 
   private async visible(actor: Actor, id: string) {
@@ -347,6 +732,7 @@ export class ContractsService {
       workflowTemplate: row.workflowTemplate,
       reviewerId: row.reviewerId,
       approvalPolicy: row.approvalPolicy,
+      legalProfile: row.legalProfile ?? legalProfileOf(String(row.type)).code,
       graceDays: row.graceDays,
       penaltyRatePct: row.penaltyRatePct,
       maxPenaltyPct: row.maxPenaltyPct,
@@ -357,6 +743,9 @@ export class ContractsService {
       milestones: row.milestones ?? [],
       members: row.members ?? [],
       confirmations: row.confirmations ?? [],
+      changeRequest: row.changeRequest ?? null,
+      cancelReason: row.cancelReason ?? null,
+      activatedAt: row.activatedAt ?? null,
       createdAt: row.createdAt,
     };
   }
