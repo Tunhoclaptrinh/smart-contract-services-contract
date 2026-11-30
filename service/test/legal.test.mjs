@@ -27,9 +27,9 @@ test("BR-A05: 8.00 passes, 8.01 is over the cap, never rounded", () => {
   assert.deepEqual(penaltyCapProblems("SERVICES", "8"), {});
   assert.deepEqual(penaltyCapProblems("SERVICES", "8.00"), {});
   assert.deepEqual(penaltyCapProblems("SERVICES", "8.01"), {
-    maxPenaltyPct: "PENALTY_OVER_LEGAL_CAP",
+    maxPenaltyPct: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   });
   assert.deepEqual(penaltyCapProblems("MAINTENANCE", "12"), {
-    maxPenaltyPct: "PENALTY_OVER_LEGAL_CAP",
+    maxPenaltyPct: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   });
 });

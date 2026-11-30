@@ -3,6 +3,7 @@
  * the draft is checked against it. Every type drafted here is commerce between traders, so all
  * map to COMMERCIAL; a new profile (civil, public construction) is one more row here.
  */
+import { CODES } from "./errors";
 import { toCents } from "./schedule";
 
 export interface LegalProfile {
@@ -42,14 +43,14 @@ export function penaltyCapProblems(
 ): Record<string, string> {
   const cap = legalProfileOf(type).maxPenaltyCapPct;
   return toCents(maxPenaltyPct) > toCents(cap)
-    ? { maxPenaltyPct: "PENALTY_OVER_LEGAL_CAP" }
+    ? { maxPenaltyPct: CODES.PENALTY_CAP }
     : {};
 }
 
 /**
  * P2, late payment (Luật Thương mại 2005, Điều 306): what a new draft proposes when the drafter
- * states no payment terms (CodeCash late-payment.ts). Payment (TV5) computes the interest; the
- * rate is a placeholder the parties change, Điều 306 points to the market rate for overdue debt.
+ * states no payment terms. Payment (TV5) computes the interest; the rate is a placeholder the
+ * parties change, Điều 306 points to the market rate for overdue debt.
  */
 export const DEFAULT_PAYMENT_TERMS = {
   paymentTermDays: 30,

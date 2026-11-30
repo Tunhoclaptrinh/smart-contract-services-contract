@@ -130,8 +130,8 @@ Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý th
   Hồ sơ dân sự (cảnh báo, không chặn) hay xây dựng vốn nhà nước (12%) chưa làm, vì chưa có loại
   hợp đồng nào dùng.
 - P2, lãi chậm trả (Điều 306): hợp đồng chỉ giữ điều khoản (`paymentTermDays`, `latePaymentRatePct`
-  mỗi năm), payment (TV5) tính lãi. Bản nháp mới đề xuất 30 ngày, 10,00%/năm như mã cũ
-  (`late-payment.ts`); gửi `null` cả hai thì hợp đồng không có điều khoản này. Lãi suất được chuẩn
+  mỗi năm), payment (TV5) tính lãi. Bản nháp mới đề xuất 30 ngày, 10,00%/năm; gửi `null` cả
+  hai thì hợp đồng không có điều khoản này. Lãi suất được chuẩn
   hoá hai chữ số thập phân (`"7.5"` → `"7.50"`).
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.

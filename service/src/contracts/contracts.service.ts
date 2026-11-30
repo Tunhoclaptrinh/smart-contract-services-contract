@@ -133,6 +133,7 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
     }),
     ...signerProblems(terms.signers as Signer[] | undefined),
   };
+  // The shared check caps the penalty at a fixed 8%; the legal profile of the type decides instead.
   if (problems.maxPenaltyPct === "PENALTY_OVER_LEGAL_CAP")
     delete problems.maxPenaltyPct;
   if (!problems.maxPenaltyPct)
