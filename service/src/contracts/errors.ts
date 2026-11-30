@@ -2,12 +2,11 @@ import { UnprocessableEntityException } from "@nestjs/common";
 import type { FieldIssue } from "@sc/nest-common";
 
 /**
- * Business error codes of contract, as in openapi.yaml (PHAN_TICH_THIET_KE.md §4). Which set to
- * keep (these or the CodeCash ones the web and the chassis still use) waits for the lead; changing
- * a code here changes it everywhere in the service.
+ * Business error codes of contract, as in openapi.yaml (PHAN_TICH_THIET_KE.md §4); changing a code
+ * here changes it everywhere in the service.
  */
 export const CODES = {
-  /** BR-A05. CodeCash and the chassis' draftProblems say PENALTY_OVER_LEGAL_CAP. */
+  /** BR-A05: the penalty cap above the legal cap of the contract type. */
   PENALTY_CAP: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   TEMPLATE_UNAVAILABLE: "CONTRACT_TEMPLATE_UNAVAILABLE",
   VERSION_CONFLICT: "VERSION_CONFLICT",

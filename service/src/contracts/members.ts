@@ -27,8 +27,8 @@ export const MEMBER_CODES = {
 } as const;
 
 /**
- * The party that submits each business document (CodeCash `AUTHORITY`, read from the engine policy
- * pack `case4_btc.json`): the buyer confirms, the supplier delivers and invoices.
+ * The party that submits each business document (BR-A06, as in the decision policy pack
+ * `case4_btc.json`): the buyer confirms, the supplier delivers and invoices.
  */
 export const EVENT_SIDE: Record<string, Party> = {
   CONTRACT_SIGNED: "BUYER",
