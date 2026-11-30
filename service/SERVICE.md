@@ -66,26 +66,18 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
 
 Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. Mã lỗi theo `docs/PHAN_TICH_THIET_KE.md`
-§4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
-`PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
-(chờ nhóm trưởng chốt giữ bộ nào).
+§4: `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PAYMENT_SPLIT_INVALID` (BR-A03),
+`MILESTONE_DATES_INVALID` (BR-A04).
 
 ## Sự kiện
 
 | Phát | Nhận |
 | --- | --- |
 
-## Nguồn CodeCash
-
-Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECASH.md`), và đã chuyển chưa.
-
-| Tệp cũ | Sang | Trạng thái |
-| --- | --- | --- |
-
 ## Rà soát nghiệp vụ
 
-Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã xử lý thế nào.
+Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý thế nào.
 
-## Cải tiến so với CodeCash
+## Điểm thiết kế
 
-Những gì làm khác hoặc tốt hơn bản cũ, và vì sao (dùng cho báo cáo).
+Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
