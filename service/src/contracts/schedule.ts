@@ -1,7 +1,6 @@
 /**
- * Money and dates of milestones, moved from CodeCash `apps/api/src/domain/templates.ts`
- * (`shareOf`, `toCents`, `fromCents`, `scheduleDueDates`). Money is a decimal string in million
- * VND, computed in hundredths with bigint: never a float.
+ * Money and dates of milestones. Money is a decimal string in million VND, computed in hundredths
+ * with bigint: never a float.
  */
 
 export function toCents(value: string): bigint {
@@ -31,8 +30,8 @@ const addDays = (date: string, days: number) =>
 
 /**
  * Due dates by stage sequence. A workflow's day offsets are a reference schedule scaled to the
- * contract period, so the stage with the largest offset falls on `endDate` (CodeCash: scaling the
- * median offsets reproduces all 405 Data Pack due dates within one day).
+ * contract period, so the stage with the largest offset falls on `endDate` (scaling the median
+ * offsets reproduces all 405 Data Pack due dates within one day).
  */
 export function scheduleDueDates(
   startDate: string,

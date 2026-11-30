@@ -86,9 +86,8 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `POST /contracts/{id}/comments` | thành viên | 409 `CONTRACT_LOCKED` |
 
 Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. Mã lỗi theo `docs/PHAN_TICH_THIET_KE.md`
-§4; mã cũ của CodeCash tương ứng: `PENALTY_OVER_LEGAL_CAP` → `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT`,
-`PERCENT_TOTAL` → `PAYMENT_SPLIT_INVALID`, `DUE_DATE_OUT_OF_RANGE` → `MILESTONE_DATES_INVALID`
-(chờ nhóm trưởng chốt giữ bộ nào). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
+§4: `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PAYMENT_SPLIT_INVALID` (BR-A03),
+`MILESTONE_DATES_INVALID` (BR-A04). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
 `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`.
 
 ## Sự kiện
@@ -96,40 +95,25 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 | Phát | Nhận |
 | --- | --- |
 
-## Nguồn CodeCash
-
-Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECASH.md`), và đã chuyển chưa.
-
-| Tệp cũ | Sang | Trạng thái |
-| --- | --- | --- |
-| `apps/api/src/domain/contract-templates.ts` (`initialContractTemplates`) | `templates/seed.ts` | đã chuyển (dữ liệu mẫu); kiểm mẫu khi quản trị sửa chưa chuyển |
-| `apps/api/src/domain/templates.ts` (`deriveStages`) | `templates/seed.ts` | đã chuyển kết quả: 4 quy trình tính sẵn từ Data Pack |
-| `apps/api/src/domain/templates.ts` (`shareOf`, `toCents`, `fromCents`, `scheduleDueDates`) | `contracts/schedule.ts` | đã chuyển |
-| `apps/api/src/domain/contract-templates.ts` (`templateSnapshot`) | `contracts/contracts.service.ts` (`create`) | đã chuyển: `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT` |
-| `apps/api/src/domain/drafts.ts` (lưu bản nháp, `signerProblem`, cắt mốc) | `contracts/contracts.service.ts` | một phần: tạo, xem, sửa; mốc, thành viên, chuyển trạng thái ở việc 6–7 |
-
 ## Rà soát nghiệp vụ
 
-Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã xử lý thế nào.
+Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý thế nào.
 
-- Quy trình mốc: mã cũ tính các giai đoạn từ `milestones.csv` mỗi lần khởi động; ở đây kết quả
-  được tính một lần và ghi thẳng vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị, như
-  `deriveStages`). Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
+- Quy trình mốc: các giai đoạn được tính một lần từ `milestones.csv` của Data Pack và ghi thẳng
+  vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị), không đọc CSV lúc khởi động. Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
 - Ân hạn, phạt, trần ở Data Pack có ở cả hợp đồng và từng mốc; với 220 mốc có phạt, giá trị ở mốc
-  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng như mã cũ.
-- Hạn mốc bảo hành: mã cũ để trống cho đến khi người soạn xác nhận lúc số hoá; ở đây mốc nào
-  cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
+  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng.
+- Hạn mốc bảo hành: mốc nào cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
 - Sửa mốc giữ đúng số mốc và loại mốc của quy trình (mỗi `sequence` một lần, không thêm, không bớt),
-  như `checkMilestoneEdits` của mã cũ. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
+  để mốc luôn khớp quy trình. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
   quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn).
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
-- Hạn mốc bắt buộc có: mã cũ cho để trống (`dueDate: null`, giữ mốc lại đến khi sửa đổi); ở đây mốc
-  luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".
+- Hạn mốc bắt buộc có: mốc luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".
 - Người ký: bản nháp được phép chưa có người ký; đủ 1–4 người, có cả hai bên được kiểm khi gửi
   rà soát (việc 7). Người ký có thuộc công ty không cần dữ liệu của identity, chưa kiểm.
-- BR-A01 chặt hơn mã cũ: mã cũ cho cả công ty bên mua xem bản nháp (`contracts:read` phạm vi
-  `org`); ở đây chỉ thành viên hợp đồng xem được, như `PHAN_TICH_THIET_KE.md` §4.
+- BR-A01: chỉ thành viên hợp đồng xem được bản nháp, không phải cả công ty bên mua
+  (`contracts:read` phạm vi `org` là chưa đủ), như `PHAN_TICH_THIET_KE.md` §4.
 - Cần nhóm trưởng xem: `packages/contracts` (phần nền) cho CONTRACT_OWNER, LEGAL_REVIEWER đọc và
   tạo `contract-drafts` qua CRUD chung `/resources/contract-drafts`. Đường đó bỏ qua BR-A01 khi đọc
   và bỏ qua mọi kiểm tra khi tạo; sửa, xoá đã bị chặn nhờ `origin: APP`. Đề xuất bỏ các quyền
@@ -137,9 +121,9 @@ Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã
 - Mã hợp đồng (D5) dạng `<mã tổ chức>-<năm>-<số>`, ví dụ `B010-2026-0001`: token chỉ có mã tổ chức,
   chưa có mã viết tắt của công ty như `NOVA`.
 
-## Cải tiến so với CodeCash
+## Điểm thiết kế
 
-Những gì làm khác hoặc tốt hơn bản cũ, và vì sao (dùng cho báo cáo).
+Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
 
 - Service không cần Data Pack để chạy: quy trình mốc là dữ liệu nạp sẵn, không đọc CSV lúc khởi
   động.
