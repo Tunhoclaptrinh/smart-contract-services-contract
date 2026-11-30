@@ -131,6 +131,43 @@ export class ListContractsDto {
   pageSize?: number;
 }
 
+export class MilestoneDutyDto {
+  @IsInt() @Min(1) @Max(8) sequence!: number;
+  @IsIn(["EXECUTOR", "APPROVER"]) duty!: "EXECUTOR" | "APPROVER";
+}
+
+/** One member of PUT /contracts/{id}/members (openapi.yaml `Member`). */
+export class MemberDto {
+  @IsString() @MaxLength(60) userId!: string;
+  @IsIn(["BUYER", "SUPPLIER"]) party!: "BUYER" | "SUPPLIER";
+  @IsOptional() @IsString() @MaxLength(60) role?: string;
+
+  @IsArray()
+  @ArrayMaxSize(16)
+  @ValidateNested({ each: true })
+  @Type(() => MilestoneDutyDto)
+  duties!: MilestoneDutyDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(11)
+  @ArrayUnique()
+  @IsIn(EVENT_TYPES, { each: true })
+  eventTypes?: string[];
+}
+
+/** PUT /contracts/{id}/members: the whole member list, and the version read. */
+export class UpdateMembersDto {
+  @IsInt() @Min(1) version!: number;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => MemberDto)
+  members!: MemberDto[];
+}
+
 /** One milestone of PUT /contracts/{id}/milestones (openapi.yaml `MilestoneInput`). */
 export class MilestoneEditDto {
   @IsInt() @Min(1) @Max(8) sequence!: number;

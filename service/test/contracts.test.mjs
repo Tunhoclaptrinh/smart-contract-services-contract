@@ -441,3 +441,133 @@ test("PUT milestones: unknown document 400, stale version 409, other people 404"
     assert.equal(res.status, 404);
   }
 });
+
+// PUT /contracts/{id}/members (task 6): duties on the four GOODS milestones.
+const duty = (sequence, kind) => ({ sequence, duty: kind });
+const team = () => [
+  {
+    userId: "u-owner",
+    party: "BUYER",
+    role: "CONTRACT_OWNER",
+    duties: [duty(2, "APPROVER"), duty(3, "APPROVER")],
+  },
+  {
+    userId: "u-legal",
+    party: "BUYER",
+    duties: [duty(1, "EXECUTOR"), duty(3, "EXECUTOR")],
+    eventTypes: ["CONTRACT_SIGNED", "ACCEPTANCE"],
+  },
+  {
+    userId: "u-supplier",
+    party: "SUPPLIER",
+    duties: [duty(2, "EXECUTOR"), duty(4, "EXECUTOR")],
+    eventTypes: ["DELIVERY", "WARRANTY_COMPLETED"],
+  },
+];
+
+test("PUT members sets duties; a new buyer member sees the draft, the supplier not yet", async () => {
+  const { data } = await (await create()).json();
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, colleague)).status,
+    404,
+  );
+  const res = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.version, 2);
+  assert.deepEqual(
+    after.members.map((m) => [m.userId, m.duties.length]),
+    [
+      ["u-owner", 2],
+      ["u-legal", 2],
+      ["u-supplier", 2],
+    ],
+  );
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, colleague)).status,
+    200,
+  );
+  // BR-A01: the supplier is a member but the draft has not been sent for review.
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    404,
+  );
+});
+
+test("PUT members: BR-A06 executor and document side, BR-A07 SoD, the editor kept", async () => {
+  const { data } = await (await create()).json();
+  const put = (members) =>
+    call("PUT", `/contracts/${data.id}/members`, owner, {
+      version: 1,
+      members,
+    });
+  const expect422 = async (members, code) => {
+    const res = await put(members);
+    assert.equal(res.status, 422);
+    assert.equal((await res.json()).code, code);
+  };
+
+  const noWarranty = team();
+  noWarranty[2].duties = [duty(2, "EXECUTOR")];
+  await expect422(noWarranty, "EXECUTOR_MISSING");
+
+  const wrongSide = team();
+  wrongSide[2].eventTypes = ["ACCEPTANCE"];
+  await expect422(wrongSide, "EVENT_WRONG_SIDE");
+
+  const ownWork = team();
+  ownWork[1].duties.push(duty(1, "APPROVER"));
+  await expect422(ownWork, "SOD_CONFLICT");
+
+  await expect422(team().slice(1), "INVALID_MEMBER");
+
+  const { data: unchanged } = await (
+    await call("GET", `/contracts/${data.id}`, owner)
+  ).json();
+  assert.equal(unchanged.version, 1);
+});
+
+test("PUT members: bad duty 400, stale version 409, the supplier 403", async () => {
+  const { data } = await (await create()).json();
+  const badDuty = team();
+  badDuty[0].duties = [{ sequence: 1, duty: "WATCHER" }];
+  const bad = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: badDuty,
+  });
+  assert.equal(bad.status, 400);
+
+  const stale = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 3,
+    members: team(),
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  const denied = await call("PUT", `/contracts/${data.id}/members`, supplier, {
+    version: 1,
+    members: team(),
+  });
+  assert.equal(denied.status, 403);
+});
+
+test("a new type drops duties on milestones the new workflow does not have", async () => {
+  const { data } = await (await create()).json();
+  await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  // GOODS has four milestones, MAINTENANCE three.
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    type: "MAINTENANCE",
+  });
+  assert.equal(res.status, 200);
+  const after = (await res.json()).data;
+  assert.equal(after.milestones.length, 3);
+  const supplierMember = after.members.find((m) => m.userId === "u-supplier");
+  assert.deepEqual(supplierMember.duties, [duty(2, "EXECUTOR")]);
+});

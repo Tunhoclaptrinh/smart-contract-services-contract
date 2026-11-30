@@ -222,10 +222,12 @@ paths:
       tags: [contracts]
       summary: Replace the members of a draft and their milestone duties
       description: >
-        Members see and discuss the contract. Each milestone needs one executor (BR-A06) and nobody
-        both executes and approves the same milestone (BR-A07, separation of duties). Members are
-        read from the caller's token and identity events; contract does not call identity.
-        Assignment by person or by role is to be confirmed with the lead.
+        Replaces the whole member list. Members see and discuss the contract (the supplier's once it
+        is sent for review, BR-A01). Every milestone needs at least one executor and a member only
+        submits documents of their own party (BR-A06); nobody both executes and approves the same
+        milestone (BR-A07, separation of duties). The caller must stay a member. Duties are given
+        per person; contract does not call identity, so people are not checked against it.
+        Raises `version` and voids confirmations (BR-A08).
       requestBody:
         required: true
         content:
@@ -243,6 +245,11 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Contract" }
         "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (not a buyer drafter)",
+          }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
           {
@@ -252,7 +259,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "EXECUTOR_MISSING (BR-A06), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a signer is not a member, a member of a third organization)",
+            description: "EXECUTOR_MISSING (BR-A06: a milestone without executor), EVENT_WRONG_SIDE (BR-A06: a document of the other party), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a person twice, a duty on an unknown milestone or twice, the caller left out)",
           }
   /contracts/{id}/transitions:
     parameters:
@@ -646,7 +653,13 @@ components:
         role: { type: string, example: CONTRACT_OWNER }
         duties:
           type: array
+          maxItems: 16
           items: { $ref: "#/components/schemas/MilestoneDuty" }
+        eventTypes:
+          type: array
+          description: "documents this member submits; each belongs to one party (BR-A06)"
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/EventType" }
     Confirmation:
       type: object
       properties:
