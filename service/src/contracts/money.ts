@@ -28,11 +28,18 @@ export function splitVnd(valueVnd: string, percents: string[]): string[] {
 
 /**
  * Moves an amount stored in million VND (`"1000.00"`) to whole VND under its new key. Returns
- * whether the row changed; a row already in VND is left alone.
+ * whether the row changed. A row already in VND only loses the old key; an amount that is not a
+ * million-VND decimal is left as it is, so one bad row never stops the service.
  */
 function upgradeKey(row: Record<string, unknown>, from: string, to: string) {
-  if (row[from] === undefined || row[to] !== undefined) return false;
-  row[to] = millionToVnd(String(row[from]));
+  if (!(from in row)) return false;
+  if (row[to] === undefined) {
+    try {
+      row[to] = millionToVnd(row[from]);
+    } catch {
+      return false;
+    }
+  }
   delete row[from];
   return true;
 }

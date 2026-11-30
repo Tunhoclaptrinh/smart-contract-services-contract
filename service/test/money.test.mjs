@@ -54,3 +54,16 @@ test("a template stored in million VND moves to whole VND", () => {
   assert.equal(row.valueVnd, "1000000000");
   assert.equal(upgradeTemplateMoney({ id: "X", valueVnd: "5" }), false);
 });
+
+test("a bad stored amount is left as it is instead of stopping the service", () => {
+  const row = { id: "X", valueMillion: null, milestones: [] };
+  assert.equal(upgradeContractMoney(row), false);
+  assert.equal(row.valueMillion, null);
+  assert.equal(row.valueVnd, undefined);
+});
+
+test("a row already in VND loses the stale million value", () => {
+  const row = { id: "X", valueVnd: "2000000000", valueMillion: "1000.00" };
+  assert.equal(upgradeContractMoney(row), true);
+  assert.deepEqual(row, { id: "X", valueVnd: "2000000000" });
+});
