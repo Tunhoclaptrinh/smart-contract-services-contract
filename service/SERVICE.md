@@ -106,7 +106,7 @@ Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý th
 - Hạn mốc bảo hành: mốc nào cũng có hạn đề xuất theo lịch chuẩn, người soạn sửa ở `PUT /contracts/{id}/milestones` (việc 6).
 - Sửa mốc giữ đúng số mốc và loại mốc của quy trình (mỗi `sequence` một lần, không thêm, không bớt),
   để mốc luôn khớp quy trình. Đổi loại, thời hạn hay giá trị ở `PATCH` thì cắt lại mốc từ
-  quy trình, bỏ phần đã sửa tay (mã cũ cũng xoá `milestoneEdits` khi đổi quy trình, thời hạn).
+  quy trình, bỏ phần đã sửa tay vì lịch mốc tính lại theo thời hạn mới.
 - BR-A05 không kiểm ở `PUT /milestones`: mốc chỉ bật, tắt phạt (`latePenalty`); mức phạt, trần là
   của hợp đồng, kiểm ở `POST`, `PATCH`.
 - Hạn mốc bắt buộc có: mốc luôn có hạn đề xuất nên không cần trạng thái "chưa có hạn".

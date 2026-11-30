@@ -53,7 +53,7 @@ export class ContractsController {
     return this.contracts.update(actor, id, body);
   }
 
-  // Correcting milestones is digitising the terms (CodeCash: contracts:digitize).
+  // Correcting milestones is digitising the terms, hence contracts:digitize.
   @Put(":id/milestones")
   @RequirePermission("contracts:digitize")
   updateMilestones(
