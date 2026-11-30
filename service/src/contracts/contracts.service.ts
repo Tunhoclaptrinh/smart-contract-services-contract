@@ -99,9 +99,8 @@ function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
 }
 
 /**
- * Signers of a draft (CodeCash drafts.ts `signerProblem`): at most four, both parties when there
- * is more than one, each person once. A draft may have none yet; sending it for review (task 7)
- * requires at least one.
+ * Signers of a draft: at most four, both parties when there is more than one, each person once. A
+ * draft may have none yet; sending it for review (task 7) requires at least one.
  */
 function signerProblems(signers: Signer[] | undefined): Record<string, string> {
   if (!signers?.length) return {};
