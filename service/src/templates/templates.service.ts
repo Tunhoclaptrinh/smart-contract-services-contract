@@ -22,8 +22,7 @@ export class TemplatesService {
 
   /**
    * Writes the seed templates once. A collection that already has rows is left alone, so a
-   * template an administrator deleted or edited is never brought back or overwritten (CodeCash:
-   * "seed once, never resurrect a template deleted by an administrator").
+   * template an administrator deleted or edited is never brought back or overwritten.
    */
   async seed() {
     const now = new Date().toISOString();

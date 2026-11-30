@@ -76,28 +76,18 @@ Bản dự kiến theo `docs/PHAN_TICH_THIET_KE.md` §6 (chưa làm); `openapi.y
 | Phát | Nhận |
 | --- | --- |
 
-## Nguồn CodeCash
-
-Tệp trong `../codecash` chuyển vào service này (xem `docs/DOI_CHIEU_CODECASH.md`), và đã chuyển chưa.
-
-| Tệp cũ | Sang | Trạng thái |
-| --- | --- | --- |
-| `apps/api/src/domain/contract-templates.ts` (`initialContractTemplates`) | `templates/seed.ts` | đã chuyển (dữ liệu mẫu); kiểm mẫu khi quản trị sửa chưa chuyển |
-| `apps/api/src/domain/templates.ts` (`deriveStages`) | `templates/seed.ts` | đã chuyển kết quả: 4 quy trình tính sẵn từ Data Pack |
-
 ## Rà soát nghiệp vụ
 
-Chỗ mã cũ lệch, thiếu so với `../codecash/docs/NGHIEP_VU.md`, và đã xử lý thế nào.
+Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý thế nào.
 
-- Quy trình mốc: mã cũ tính các giai đoạn từ `milestones.csv` mỗi lần khởi động; ở đây kết quả
-  được tính một lần và ghi thẳng vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị, như
-  `deriveStages`). Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
+- Quy trình mốc: các giai đoạn được tính một lần từ `milestones.csv` của Data Pack và ghi thẳng
+  vào `seed.ts` (tỷ lệ phổ biến nhất, số ngày trung vị), không đọc CSV lúc khởi động. Cả 4 quy trình tổng 100,00% (NGHIEP_VU.md: tổng `payment_percent` = 100%).
 - Ân hạn, phạt, trần ở Data Pack có ở cả hợp đồng và từng mốc; với 220 mốc có phạt, giá trị ở mốc
-  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng như mã cũ.
+  luôn bằng giá trị ở hợp đồng, nên mẫu giữ một bộ điều khoản phạt cho cả hợp đồng.
 
-## Cải tiến so với CodeCash
+## Điểm thiết kế
 
-Những gì làm khác hoặc tốt hơn bản cũ, và vì sao (dùng cho báo cáo).
+Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
 
 - Service không cần Data Pack để chạy: quy trình mốc là dữ liệu nạp sẵn, không đọc CSV lúc khởi
   động.
