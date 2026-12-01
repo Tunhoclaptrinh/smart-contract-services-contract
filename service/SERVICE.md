@@ -32,6 +32,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/review.ts` | Điều kiện gửi rà soát (`reviewProblems`): kiểm lại mốc (BR-A03, BR-A04), nhiệm vụ (BR-A06, BR-A07), 1–4 người ký và người ký là thành viên đúng bên |
 | `contracts/events.ts` | Sự kiện phát ra khi chuyển trạng thái (`transitionEvents`): `contract.review_requested` khi gửi rà soát, `contract.agreed` khi hai bên xác nhận |
 | `contracts/legal.ts` | Hồ sơ pháp lý theo loại hợp đồng (P1): trần phạt, căn cứ luật (`LEGAL_PROFILES`, `legalProfileOf`); BR-A05 kiểm trần theo hồ sơ (`penaltyCapProblems`) |
+| `contracts/package.ts` | Phần của contract trong gói hợp đồng v1 (`toPackageTerms`): điều khoản, mã hai bên, mốc (tiền theo đồng, phạt của hợp đồng chép xuống từng mốc, vai duyệt theo `approvalPolicy`), thành viên tách theo nhiệm vụ; mở từ AGREED (`PACKAGE_STATES`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`, dùng thẳng mã `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` từ chassis) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
 | `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
