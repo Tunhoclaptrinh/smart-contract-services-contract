@@ -1,3 +1,5 @@
+import { TYPE_RULE_SETS } from "./rule-sets";
+
 /**
  * Seed data of the templates (TV2 task 4).
  *
@@ -32,12 +34,15 @@ export interface StageSeed {
 export interface WorkflowSeed {
   id: string;
   contractType: ContractType;
+  ruleSetId: string;
+  ruleSetVersion: string;
   stages: StageSeed[];
 }
 
 /** Defaults every seed template shares. */
 const TEMPLATE_DEFAULTS = {
   contractType: "GOODS_SUPPLY" as ContractType,
+  ...TYPE_RULE_SETS.GOODS_SUPPLY,
   approvalPolicy: "SINGLE_BUYER_APPROVAL",
   valueVnd: "1000000000",
   graceDays: 5,
@@ -87,6 +92,7 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   {
     id: "WF_GOODS_4STAGE",
     contractType: "GOODS_SUPPLY",
+    ...TYPE_RULE_SETS.GOODS_SUPPLY,
     stages: [
       stage(
         1,
@@ -129,6 +135,7 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   {
     id: "WF_SERVICE_4STAGE",
     contractType: "SERVICES",
+    ...TYPE_RULE_SETS.SERVICES,
     stages: [
       stage(
         1,
@@ -171,6 +178,7 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   {
     id: "WF_SOFTWARE_5STAGE",
     contractType: "SOFTWARE_IMPLEMENTATION",
+    ...TYPE_RULE_SETS.SOFTWARE_IMPLEMENTATION,
     stages: [
       stage(
         1,
@@ -222,6 +230,7 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   {
     id: "WF_MAINTENANCE_3STAGE",
     contractType: "MAINTENANCE",
+    ...TYPE_RULE_SETS.MAINTENANCE,
     stages: [
       stage(
         1,

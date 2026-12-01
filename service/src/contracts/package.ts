@@ -1,10 +1,8 @@
-/**
- * The contract's part of the signed package (`contract-package.v1.json`, TV2_GOI_HOP_DONG.md): the
- * terms, the parties' ids, the milestones and the members in the package's shape. Signing (TV3)
- * adds the parties' names, the sealed document, the signatures and the rule set, then publishes
- * it in `contract.activated` for execution (TV4).
- */
+/** The schema fields owned by contract; signing adds schema, document and signatures. */
 import type { ContractPackageV1, RecordEntity } from "@sc/nest-common";
+import { ConflictException } from "@nestjs/common";
+import { configuredRuleSet } from "../templates/rule-sets";
+import { CODES } from "./errors";
 import { legalProfileOf } from "./legal";
 import type { Duty, Member } from "./members";
 import type { Milestone } from "./milestones";
@@ -25,16 +23,10 @@ const APPROVAL_ROLES: Record<string, string[]> = {
 
 type PackageMember = ContractPackageV1["members"][number];
 
-export interface PackageTerms {
-  contract: ContractPackageV1["contract"] & {
-    /** Added by the 28/11 agreement: payment (TV5) needs the late-payment terms. */
-    paymentTermDays: number | null;
-    latePaymentRatePct: string | null;
-  };
-  parties: { buyer: { id: string }; supplier: { id: string } };
-  milestones: (ContractPackageV1["milestones"][number] & { name: string })[];
-  members: PackageMember[];
-}
+export type PackageTerms = Pick<
+  ContractPackageV1,
+  "contract" | "parties" | "milestones" | "members" | "ruleSet"
+>;
 
 /**
  * One entry per duty of each member, as the package lists them: the milestones of that duty, the
@@ -69,6 +61,15 @@ function packageMembers(members: Member[]): PackageMember[] {
  * penalty of the contract is copied to every milestone.
  */
 export function toPackageTerms(row: RecordEntity): PackageTerms {
+  const ruleSet = configuredRuleSet(row);
+  if (!ruleSet) throw new ConflictException(CODES.RULE_SET_UNAVAILABLE);
+  if (
+    typeof row.buyerName !== "string" ||
+    !row.buyerName.trim() ||
+    typeof row.supplierName !== "string" ||
+    !row.supplierName.trim()
+  )
+    throw new ConflictException(CODES.PARTY_NAME_UNAVAILABLE);
   const policy = String(row.approvalPolicy);
   const milestones = (row.milestones ?? []) as Milestone[];
   return {
@@ -84,20 +85,16 @@ export function toPackageTerms(row: RecordEntity): PackageTerms {
       legalProfile: String(
         row.legalProfile ?? legalProfileOf(String(row.type)).code,
       ),
-      paymentTermDays: (row.paymentTermDays as number | undefined) ?? null,
-      latePaymentRatePct:
-        (row.latePaymentRatePct as string | undefined) ?? null,
     },
     parties: {
-      buyer: { id: String(row.organizationId) },
-      supplier: { id: String(row.supplierId) },
+      buyer: { id: String(row.organizationId), name: row.buyerName.trim() },
+      supplier: { id: String(row.supplierId), name: row.supplierName.trim() },
     },
     milestones: [...milestones]
       .sort((a, b) => a.sequence - b.sequence)
       .map((milestone) => ({
         sequence: milestone.sequence,
         type: milestone.type,
-        name: milestone.name,
         due: milestone.dueDate,
         percent: milestone.paymentPercent,
         plannedVnd: milestone.plannedVnd,
@@ -112,5 +109,6 @@ export function toPackageTerms(row: RecordEntity): PackageTerms {
         latePenalty: milestone.latePenalty,
       })),
     members: packageMembers((row.members ?? []) as Member[]),
+    ruleSet,
   };
 }

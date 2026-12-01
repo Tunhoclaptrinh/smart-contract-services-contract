@@ -25,6 +25,10 @@ const row = (more = {}) => ({
   type: "GOODS_SUPPLY",
   organizationId: "B010",
   supplierId: "S015",
+  buyerName: "Nova An Business JSC",
+  supplierName: "Phú Minh Technology JSC",
+  ruleSetId: "R_GOODS_STD",
+  ruleSetVersion: "1.0.0",
   valueVnd: "1234567890",
   startDate: "2026-12-01",
   endDate: "2027-06-30",
@@ -76,12 +80,10 @@ test("the contract and the parties in the package's names", () => {
     end: "2027-06-30",
     approvalPolicy: "DUAL_APPROVAL",
     legalProfile: "COMMERCIAL",
-    paymentTermDays: 30,
-    latePaymentRatePct: "10.00",
   });
   assert.deepEqual(terms.parties, {
-    buyer: { id: "B010" },
-    supplier: { id: "S015" },
+    buyer: { id: "B010", name: "Nova An Business JSC" },
+    supplier: { id: "S015", name: "Phú Minh Technology JSC" },
   });
   assert.equal("document" in terms, false, "signing fills the rest");
 });
@@ -97,7 +99,7 @@ test("milestones by sequence, amounts kept to the đồng and adding up to the v
   );
   const total = milestones.reduce((sum, m) => sum + BigInt(m.plannedVnd), 0n);
   assert.equal(String(total), contract.valueVnd);
-  assert.equal(milestones[0].name, "Stage 1");
+  assert.equal("name" in milestones[0], false);
   assert.deepEqual(milestones[0].requiredEvents, ["DELIVERY"]);
 });
 
@@ -176,6 +178,79 @@ test("an older row without legal profile or payment terms still packs", () => {
     }),
   );
   assert.equal(terms.contract.legalProfile, "COMMERCIAL");
-  assert.equal(terms.contract.paymentTermDays, null);
-  assert.equal(terms.contract.latePaymentRatePct, null);
+  assert.equal("paymentTermDays" in terms.contract, false);
+  assert.equal("latePaymentRatePct" in terms.contract, false);
+});
+
+test("a complete signing package validates against the shared JSON schema without extra fields", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { default: Ajv2020 } = await import("ajv/dist/2020.js");
+  const { default: addFormats } = await import("ajv-formats");
+  const schema = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../packages/contracts/schemas/contract-package.v1.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const terms = toPackageTerms(row());
+  const pkg = {
+    schema: "SCW_CONTRACT_PACKAGE_V1",
+    ...terms,
+    document: {
+      id: "document-1",
+      sha256: "a".repeat(64),
+      sealedAt: "2026-12-01T10:00:00Z",
+    },
+    signatures: [
+      {
+        step: 1,
+        signerId: "u-owner",
+        signedAt: "2026-12-01T10:00:00Z",
+        level: "SIMULATED",
+      },
+    ],
+  };
+  const ajv = new Ajv2020({ allErrors: true });
+  addFormats(ajv);
+  const validate = ajv.compile(schema);
+  assert.equal(validate(pkg), true, JSON.stringify(validate.errors));
+  // The shared schema allows extension properties; execution's DTO explicitly forbids them.
+  function closeObjects(value) {
+    if (!value || typeof value !== "object") return;
+    if (value.type === "object") value.additionalProperties = false;
+    for (const child of Object.values(value)) closeObjects(child);
+  }
+  const closed = structuredClone(schema);
+  closeObjects(closed);
+  const strict = new Ajv2020({ allErrors: true });
+  addFormats(strict);
+  const validateClosed = strict.compile(closed);
+  assert.equal(
+    validateClosed(pkg),
+    true,
+    JSON.stringify(validateClosed.errors),
+  );
+  for (const path of ["paymentTermDays", "latePaymentRatePct"]) {
+    const bad = structuredClone(pkg);
+    bad.contract[path] = path === "paymentTermDays" ? 30 : "10.00";
+    assert.equal(validateClosed(bad), false, path);
+  }
+  const badMilestone = structuredClone(pkg);
+  badMilestone.milestones[0].name = "Display only";
+  assert.equal(validateClosed(badMilestone), false);
+  assert.deepEqual(terms.ruleSet, { id: "R_GOODS_STD", version: "1.0.0" });
+});
+
+test("missing real party names or an unresolved rule release never produce invented values", () => {
+  assert.throws(
+    () => toPackageTerms(row({ supplierName: null })),
+    /PARTY_NAME_UNAVAILABLE/,
+  );
+  assert.throws(
+    () => toPackageTerms(row({ ruleSetId: undefined })),
+    /RULE_SET_UNAVAILABLE/,
+  );
 });
