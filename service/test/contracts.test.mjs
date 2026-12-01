@@ -74,14 +74,13 @@ const draft = (overrides = {}) => ({
   title: "Cung cấp máy tính",
   type: "GOODS_SUPPLY",
   supplierId: "S015",
-  valueMillion: "1234.57",
+  valueVnd: "1234570000",
   startDate: "2026-12-01",
   endDate: "2027-03-01",
   ...overrides,
 });
 const create = (overrides, token = owner) =>
   call("POST", "/contracts", token, draft(overrides));
-const cents = (value) => BigInt(value.replace(".", ""));
 
 test("a buyer drafts from a template: DRAFT, version 1, a code, the template copied", async () => {
   const res = await create();
@@ -121,8 +120,8 @@ test("milestones are cut from the workflow of the type and total the contract va
       [4, "WARRANTY", "10.00"],
     ],
   );
-  const total = data.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n);
-  assert.equal(total, cents("1234.57"), "amounts total the value exactly");
+  const total = data.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n);
+  assert.equal(total, 1234570000n, "amounts total the value exactly");
   // Due dates inside the period, not decreasing, the last one on the end date (BR-A04).
   const dates = data.milestones.map((m) => m.dueDate);
   assert.deepEqual([...dates].sort(), dates);
@@ -254,10 +253,10 @@ test("only buyer drafters create: a supplier gets 403", async () => {
 });
 
 test("malformed bodies are 400 with the field, unknown fields refused", async () => {
-  const res = await create({ valueMillion: "abc", hacked: true });
+  const res = await create({ valueVnd: "abc", hacked: true });
   assert.equal(res.status, 400);
   const fields = (await res.json()).errors.map((e) => e.field);
-  assert.ok(fields.includes("valueMillion"), fields);
+  assert.ok(fields.includes("valueVnd"), fields);
   assert.ok(fields.includes("hacked"), fields);
 });
 
@@ -338,7 +337,7 @@ test("PATCH changes only the fields sent; the others and the milestones stay", a
   assert.equal(after.version, 2);
   for (const key of [
     "graceDays",
-    "valueMillion",
+    "valueVnd",
     "startDate",
     "endDate",
     "maxPenaltyPct",
@@ -360,17 +359,17 @@ test("PATCH needs the version read; an edit raises it and a new type cuts new mi
   const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 1,
     type: "SOFTWARE_IMPLEMENTATION",
-    valueMillion: "2000",
+    valueVnd: "2000000000",
   });
   assert.equal(edited.status, 200);
   const after = (await edited.json()).data;
   assert.equal(after.version, 2);
-  assert.equal(after.valueMillion, "2000.00");
+  assert.equal(after.valueVnd, "2000000000");
   assert.equal(after.workflowTemplate, "WF_SOFTWARE_5STAGE");
   assert.equal(after.milestones.length, 5);
   assert.equal(
-    after.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n),
-    cents("2000.00"),
+    after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
+    2000000000n,
   );
 
   const capped = await call("PATCH", `/contracts/${data.id}`, owner, {
@@ -419,8 +418,8 @@ test("PUT milestones edits shares and dates; amounts recomputed, version raised"
   );
   assert.deepEqual(after.milestones[1].eventTypes, ["DELIVERY", "INVOICE"]);
   assert.equal(
-    after.milestones.reduce((s, m) => s + cents(m.valueMillion), 0n),
-    cents("1234.57"),
+    after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
+    1234570000n,
     "amounts still total the value",
   );
   assert.deepEqual(after.confirmations, []);
@@ -773,7 +772,7 @@ test("BR-A08: a confirmation of terms that changed is reset", async () => {
   await move(data.id, supplier, "REQUEST_CHANGES", 2, "Sửa giá");
   await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 2,
-    valueMillion: "1300.00",
+    valueVnd: "1300000000",
   });
   const resent = (await (await move(data.id, owner, "SUBMIT_REVIEW", 3)).json())
     .data;

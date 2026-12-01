@@ -3,7 +3,8 @@
  * milestones there are and their type; a person changes the share, due date, required documents,
  * late penalty and approval of each.
  */
-import { fromCents, shareOf, toCents } from "./schedule";
+import { splitVnd } from "./money";
+import { fromCents, toCents } from "./schedule";
 
 export const MILESTONE_CODES = {
   /** A sequence of the workflow missing, repeated or unknown. */
@@ -19,7 +20,8 @@ export interface Milestone {
   type: string;
   name: string;
   paymentPercent: string;
-  valueMillion: string;
+  /** Whole VND, the share of the contract value. */
+  plannedVnd: string;
   dueDate: string;
   eventTypes: string[];
   latePenalty: boolean;
@@ -91,12 +93,17 @@ export function milestoneProblems(
 export function applyMilestoneEdits(
   current: Milestone[],
   edits: MilestoneEdit[],
-  valueMillion: string,
+  valueVnd: string,
 ): Milestone[] {
   const ordered = [...current].sort((a, b) => a.sequence - b.sequence);
-  let allocated = 0n;
+  const editOf = (milestone: Milestone) =>
+    edits.find((row) => row.sequence === milestone.sequence)!;
+  const amounts = splitVnd(
+    valueVnd,
+    ordered.map((milestone) => editOf(milestone).paymentPercent),
+  );
   return ordered.map((milestone, index) => {
-    const edit = edits.find((row) => row.sequence === milestone.sequence)!;
+    const edit = editOf(milestone);
     const next = {
       paymentPercent: fromCents(toCents(edit.paymentPercent)),
       dueDate: edit.dueDate,
@@ -104,11 +111,6 @@ export function applyMilestoneEdits(
       latePenalty: edit.latePenalty ?? milestone.latePenalty,
       approval: edit.approval ?? milestone.approval,
     };
-    const value =
-      index === ordered.length - 1
-        ? fromCents(toCents(valueMillion) - allocated)
-        : shareOf(valueMillion, next.paymentPercent);
-    allocated += toCents(value);
     const changed =
       next.paymentPercent !== milestone.paymentPercent ||
       next.dueDate !== milestone.dueDate ||
@@ -118,7 +120,7 @@ export function applyMilestoneEdits(
     return {
       ...milestone,
       ...next,
-      valueMillion: value,
+      plannedVnd: amounts[index],
       source: changed ? "EDITED" : milestone.source,
     };
   });

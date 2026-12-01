@@ -6,9 +6,9 @@ info:
     Drafting and review of contracts: templates, contract drafts with their milestones, members and
     signers, the review between buyer and supplier, and the hand-off to signing (BR-A01…A08,
     PHAN_TICH_THIET_KE.md §4, §5.1, §6). Field names follow the contract package
-    (`packages/contracts/schemas/contract-package.v1.json`). Money is a decimal string in million VND
-    with at most two decimals, never a float. Every success body is wrapped as
-    `{ success: true, data, requestId }`; every error is RFC 9457 `application/problem+json` with a
+    (`packages/contracts/schemas/contract-package.v1.json`). Money is a string of whole VND
+    (`packages/contracts/schemas/money-vnd.v1.json`, e.g. "1000000000"), never a float or
+    millions. Every success body is wrapped as `{ success: true, data, requestId }`; every error is RFC 9457 `application/problem+json` with a
     business `code`. A contract the caller is not a member of, or a supplier's view of a contract
     not yet sent for review, answers 404 so its existence is not revealed (BR-A01).
 servers:
@@ -61,7 +61,7 @@ paths:
       description: >
         The template is copied into `templateSnapshot`; later edits of the template do not change
         the draft. Milestones are cut from the workflow of `type`: amounts by share of
-        `valueMillion`, due dates scaled to the contract period (the last one on `endDate`). The
+        `valueVnd`, due dates scaled to the contract period (the last one on `endDate`). The
         caller becomes a member; state DRAFT, version 1.
       requestBody:
         required: true
@@ -402,11 +402,11 @@ components:
             properties:
               field: { type: string, example: milestones.1.paymentPercent }
               code: { type: string, example: INVALID_DECIMAL }
-    Million:
+    Vnd:
       type: string
-      pattern: "^\\d{1,7}(\\.\\d{1,2})?$"
-      description: Million VND, decimal string with at most two decimals (no float)
-      example: "1000.00"
+      pattern: "^(?:0|[1-9][0-9]*)$"
+      description: Whole VND (scw:money-vnd:v1), an integer string; never a float or millions
+      example: "1000000000"
     Percent:
       type: string
       pattern: "^\\d{1,3}(\\.\\d{1,2})?$"
@@ -507,7 +507,7 @@ components:
           }
         contractType: { $ref: "#/components/schemas/ContractType" }
         approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
-        valueMillion: { $ref: "#/components/schemas/Million" }
+        valueVnd: { $ref: "#/components/schemas/Vnd" }
         graceDays: { type: integer }
         penaltyRatePct: { $ref: "#/components/schemas/Percent" }
         maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
@@ -561,7 +561,7 @@ components:
           { type: string, maxLength: 60, description: "supplier organization" }
         reviewerId:
           { type: string, maxLength: 60, description: "buyer legal reviewer" }
-        valueMillion: { $ref: "#/components/schemas/Million" }
+        valueVnd: { $ref: "#/components/schemas/Vnd" }
         startDate: { $ref: "#/components/schemas/IsoDate" }
         endDate: { $ref: "#/components/schemas/IsoDate" }
         approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
@@ -599,7 +599,7 @@ components:
               title,
               type,
               supplierId,
-              valueMillion,
+              valueVnd,
               startDate,
               endDate,
             ]
@@ -638,7 +638,7 @@ components:
           properties:
             type: { $ref: "#/components/schemas/MilestoneType" }
             name: { type: string }
-            valueMillion: { $ref: "#/components/schemas/Million" }
+            plannedVnd: { $ref: "#/components/schemas/Vnd" }
             source:
               {
                 enum: [WORKFLOW, EDITED],
@@ -693,7 +693,7 @@ components:
         type: { $ref: "#/components/schemas/ContractType" }
         organizationId: { type: string, description: "buyer" }
         supplierId: { type: string }
-        valueMillion: { $ref: "#/components/schemas/Million" }
+        valueVnd: { $ref: "#/components/schemas/Vnd" }
         startDate: { $ref: "#/components/schemas/IsoDate" }
         endDate: { $ref: "#/components/schemas/IsoDate" }
         version: { type: integer }

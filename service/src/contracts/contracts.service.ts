@@ -49,6 +49,7 @@ import {
   type UpdateMilestonesDto,
 } from "./dto";
 import { CODES, unprocessable } from "./errors";
+import { upgradeContractMoney } from "./money";
 
 export const CONTRACT_DRAFTS = "contract-drafts";
 /**
@@ -122,7 +123,7 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
   const problems: Record<string, string> = {
     ...draftProblems({
       title: String(terms.title ?? ""),
-      valueMillion: String(terms.valueMillion ?? ""),
+      valueVnd: String(terms.valueVnd ?? ""),
       startDate: String(terms.startDate ?? ""),
       endDate: String(terms.endDate ?? ""),
       graceDays: Number(terms.graceDays),
@@ -158,7 +159,7 @@ const withoutStaleDuties = (members: Member[], sequences: number[]) =>
     duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
   }));
 
-/** Decimal strings are stored with a dot and two decimals ("1000" → "1000.00"). */
+/** Percents are stored with a dot and two decimals ("8" → "8.00"). */
 const money = (value: unknown) => {
   const [whole, fraction = ""] = String(value).replace(",", ".").split(".");
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
@@ -166,6 +167,13 @@ const money = (value: unknown) => {
 
 const optionalMoney = (value: unknown) =>
   value === null || value === undefined || value === "" ? null : money(value);
+
+/** A draft inside a transaction, moved to whole VND so the write stores it that way. */
+function stored(rows: RecordEntity[], id: string) {
+  const row = rows.find((item) => item.id === id);
+  if (row) upgradeContractMoney(row);
+  return row;
+}
 
 @Injectable()
 export class ContractsService {
@@ -208,7 +216,7 @@ export class ContractsService {
       title: input.title.trim(),
       type: input.type,
       supplierId: input.supplierId,
-      valueMillion: input.valueMillion,
+      valueVnd: input.valueVnd,
       startDate: input.startDate,
       endDate: input.endDate,
     };
@@ -236,7 +244,6 @@ export class ContractsService {
               .map((code) => Number(code.slice(prefix.length)) || 0),
           ) + 1;
         const code = `${prefix}${String(next).padStart(4, "0")}`;
-        const valueMillion = money(terms.valueMillion);
         const record: RecordEntity = {
           id: code,
           code,
@@ -251,7 +258,6 @@ export class ContractsService {
           state: "DRAFT",
           ...terms,
           legalProfile: legalProfileOf(terms.type).code,
-          valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
           latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
@@ -271,7 +277,7 @@ export class ContractsService {
           workflowTemplate: workflow.id,
           milestones: cutMilestones(
             workflow.stages as Stage[],
-            valueMillion,
+            terms.valueVnd,
             terms.startDate,
             terms.endDate,
           ),
@@ -295,12 +301,26 @@ export class ContractsService {
     return this.view(created);
   }
 
+  /**
+   * Drafts written before money was whole VND move to it once, before the first request; the
+   * collection is written only when a row changed.
+   */
+  async upgradeStoredMoney() {
+    const stale = (await this.repo.list(CONTRACT_DRAFTS)).some((row) =>
+      upgradeContractMoney(structuredClone(row)),
+    );
+    if (stale)
+      await this.repo.mutate(CONTRACT_DRAFTS, (rows) => {
+        rows.forEach(upgradeContractMoney);
+      });
+  }
+
   /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
   async list(actor: Actor, query: ListContractsDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const search = query.search?.trim().toLowerCase();
-    const rows = (await this.repo.list(CONTRACT_DRAFTS))
+    const rows = (await this.drafts())
       .filter((row) => canSee(actor, row))
       .filter((row) => !query.status || row.state === query.status)
       .filter(
@@ -347,7 +367,7 @@ export class ContractsService {
       changes.type !== undefined ||
       changes.startDate !== undefined ||
       changes.endDate !== undefined ||
-      changes.valueMillion !== undefined;
+      changes.valueVnd !== undefined;
     const workflow = recut
       ? await this.templates.standardWorkflow(String(terms.type))
       : undefined;
@@ -357,14 +377,12 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         // Checked again inside the transaction: another edit may have landed meanwhile.
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
-        const valueMillion = money(terms.valueMillion);
         Object.assign(row, changes, {
           title: String(terms.title).trim(),
-          valueMillion,
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
           latePaymentRatePct: optionalMoney(terms.latePaymentRatePct),
@@ -379,7 +397,7 @@ export class ContractsService {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
               workflow.stages as Stage[],
-              valueMillion,
+              String(terms.valueVnd),
               String(terms.startDate),
               String(terms.endDate),
             ),
@@ -418,14 +436,14 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
         Object.assign(row, {
           milestones: applyMilestoneEdits(
             milestones,
             input.milestones,
-            String(row.valueMillion),
+            String(row.valueVnd),
           ),
           confirmations: [],
           version: row.version + 1,
@@ -472,7 +490,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
         Object.assign(row, {
@@ -509,7 +527,7 @@ export class ContractsService {
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS, OUTBOX],
       (tables) => {
-        const row = tables[CONTRACT_DRAFTS].find((item) => item.id === id);
+        const row = stored(tables[CONTRACT_DRAFTS], id);
         // Another step or edit may have landed since the checks above.
         if (!row || row.state !== current.state)
           throw new ConflictException(CODES.INVALID_TRANSITION);
@@ -696,10 +714,15 @@ export class ContractsService {
     return current;
   }
 
+  /** Every draft, in whole VND even when one was written in millions after startup. */
+  private async drafts() {
+    const rows = await this.repo.list(CONTRACT_DRAFTS);
+    rows.forEach(upgradeContractMoney);
+    return rows;
+  }
+
   private async visible(actor: Actor, id: string) {
-    const row = (await this.repo.list(CONTRACT_DRAFTS)).find(
-      (item) => item.id === id,
-    );
+    const row = (await this.drafts()).find((item) => item.id === id);
     if (!row || !canSee(actor, row))
       throw new NotFoundException(CODES.NOT_FOUND);
     return row;
@@ -714,7 +737,7 @@ export class ContractsService {
       type: row.type,
       organizationId: row.organizationId,
       supplierId: row.supplierId,
-      valueMillion: row.valueMillion,
+      valueVnd: row.valueVnd,
       startDate: row.startDate,
       endDate: row.endDate,
       version: row.version,

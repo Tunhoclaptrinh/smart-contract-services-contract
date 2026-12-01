@@ -1,27 +1,20 @@
-// Money and due dates of milestones (contracts/schedule.ts): no floats, amounts total the value.
+// Shares and due dates of milestones (contracts/schedule.ts): no floats, amounts total the value.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cutMilestones,
   fromCents,
   scheduleDueDates,
-  shareOf,
   toCents,
 } from "../dist/contracts/schedule.js";
 
-test("decimal strings round-trip through hundredths without floats", () => {
+test("percents round-trip through hundredths without floats", () => {
   assert.equal(toCents("1234.57"), 123457n);
   assert.equal(toCents("1000"), 100000n);
   assert.equal(toCents("0,5"), 50n);
   assert.equal(fromCents(123457n), "1234.57");
   assert.equal(fromCents(5n), "0.05");
   assert.throws(() => toCents("12.345"), /INVALID_AMOUNT/);
-});
-
-test("a share is rounded down to the hundredth", () => {
-  assert.equal(shareOf("1000.00", "40.00"), "400.00");
-  assert.equal(shareOf("1234.57", "20.00"), "246.91");
-  assert.equal(shareOf("0.10", "33.33"), "0.03");
 });
 
 test("due dates scale to the period; the largest offset falls on the end date", () => {
@@ -46,16 +39,16 @@ test("cut milestones total the contract value exactly: the last takes the remain
   }));
   const milestones = cutMilestones(
     stages,
-    "1234.57",
+    "1234570000",
     "2026-12-01",
     "2027-03-01",
   );
   assert.deepEqual(
-    milestones.map((m) => m.valueMillion),
-    ["246.91", "493.82", "370.37", "123.47"],
+    milestones.map((m) => m.plannedVnd),
+    ["246914000", "493828000", "370371000", "123457000"],
   );
-  const total = milestones.reduce((s, m) => s + toCents(m.valueMillion), 0n);
-  assert.equal(total, toCents("1234.57"));
+  const total = milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n);
+  assert.equal(total, 1234570000n);
   assert.equal(milestones.at(-1).dueDate, "2027-03-01");
   assert.ok(milestones.every((m) => m.source === "WORKFLOW"));
 });

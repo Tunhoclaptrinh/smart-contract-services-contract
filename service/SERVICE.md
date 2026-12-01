@@ -20,11 +20,12 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 
 | Tệp | Làm gì |
 | --- | --- |
-| `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) trước khi nhận request |
+| `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) và đổi tiền đã lưu theo triệu sang đồng (`ContractsService.upgradeStoredMoney`) trước khi nhận request |
 | `templates/seed.ts` | Dữ liệu nạp sẵn: 4 mẫu hợp đồng (thứ tự ký) và 4 quy trình mốc theo loại hợp đồng |
 | `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`) |
 | `templates/templates.controller.ts` | `GET /templates` |
-| `contracts/schedule.ts` | Tiền (chuỗi thập phân, tính bằng bigint) và hạn mốc: `shareOf`, `scheduleDueDates`, `cutMilestones` (mốc cuối nhận phần dư) |
+| `contracts/money.ts` | Tiền theo đồng đầy đủ bằng hàm chung `money.ts` của chassis: chia giá trị theo tỷ lệ (`splitVnd`, mốc cuối nhận phần dư); đổi bản ghi cũ lưu theo triệu sang đồng (`upgradeContractMoney`, `upgradeTemplateMoney`, `millionToVnd`) |
+| `contracts/schedule.ts` | Tỷ lệ (chuỗi thập phân, tính bằng bigint) và hạn mốc: `scheduleDueDates`, `cutMilestones` (tiền từng mốc chia theo tỷ lệ, mốc cuối nhận phần dư) |
 | `contracts/milestones.ts` | Sửa mốc bằng tay: kiểm BR-A03 (tổng 100,00%), BR-A04 (hạn trong thời hạn, không giảm), đủ mốc của quy trình (`milestoneProblems`); áp thay đổi, tính lại tiền (`applyMilestoneEdits`) |
 | `contracts/members.ts` | Thành viên và nhiệm vụ trên từng mốc: chứng từ thuộc bên nào (`EVENT_SIDE`), kiểm danh sách thành viên (`memberProblems`), BR-A06 mốc nào cũng có người thực hiện, chứng từ đúng bên (`executorProblems`), BR-A07 không vừa thực hiện vừa duyệt một mốc (`sodProblems`) |
 | `contracts/transitions.ts` | Máy trạng thái hợp đồng (BR-A02): bảng (trạng thái, hành động) được phép, ai làm (`TRANSITIONS`), `canTransition`, `actionsFrom` cho nút trên web |
@@ -73,8 +74,8 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
-| contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định (4 mẫu nạp sẵn) | chưa |
-| contract-drafts | Hợp đồng từ lúc soạn: điều khoản, `state`, `version`, `templateSnapshot`, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
+| contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định `valueVnd` (4 mẫu nạp sẵn) | chưa |
+| contract-drafts | Hợp đồng từ lúc soạn: điều khoản (giá trị `valueVnd`, tiền từng mốc `plannedVnd`, đồng đầy đủ), `state`, `version`, `templateSnapshot`, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
 | milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
 | comments | Bình luận rà soát, mỗi bình luận một bản ghi (`contractId`, `userId`, `party`, `text`), chỉ thêm | không, cố ý: khai báo thì CRUD chung `/resources/comments` cho đọc bình luận mọi hợp đồng, bỏ qua BR-A01 |
 | confirmations | Xác nhận điều khoản của từng bên | chưa |
@@ -178,7 +179,10 @@ Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
   động.
 - `GET /templates` chỉ trả quy trình của `OPS` và của chính công ty người gọi, sẵn cho mẫu riêng
   của doanh nghiệp (N2) mà không lộ mẫu của công ty khác.
-- Tổng tiền các mốc luôn đúng bằng giá trị hợp đồng: mốc cuối nhận phần dư sau khi làm tròn.
+- Tiền lưu theo đồng đầy đủ (`"1000000000"`), tính bằng hàm chung (`BigInt`), không số thực, không
+  theo triệu; bản ghi cũ lưu theo triệu được đổi một lần lúc khởi động (`millionToVnd`).
+- Tổng tiền các mốc luôn đúng bằng giá trị hợp đồng: mỗi mốc làm tròn xuống đến đồng, mốc cuối
+  nhận phần dư.
 - Sửa hợp đồng kiểm `version` hai lần (trước và trong giao dịch), hai người sửa cùng lúc thì người
   sau nhận 409 thay vì ghi đè; mỗi lần sửa xoá các xác nhận đã có (BR-A08).
 - Lỗi điều khoản trả 422 kèm mọi trường sai một lần (`errors[]`), form đánh dấu được hết.

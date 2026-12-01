@@ -39,7 +39,7 @@ export interface WorkflowSeed {
 const TEMPLATE_DEFAULTS = {
   contractType: "GOODS_SUPPLY" as ContractType,
   approvalPolicy: "SINGLE_BUYER_APPROVAL",
-  valueMillion: "1000.00",
+  valueVnd: "1000000000",
   graceDays: 5,
   penaltyRatePct: "0.10",
   maxPenaltyPct: "8.00",

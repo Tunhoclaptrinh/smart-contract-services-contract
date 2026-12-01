@@ -1,7 +1,8 @@
 /**
- * Money and dates of milestones. Money is a decimal string in million VND, computed in hundredths
- * with bigint: never a float.
+ * Shares and dates of milestones. A percent is a decimal string with two decimals, computed in
+ * hundredths with bigint; amounts are whole VND (`money.ts`): never a float.
  */
+import { splitVnd } from "./money";
 
 export function toCents(value: string): bigint {
   const match = /^(-?)(\d+)(?:[.,](\d{1,2}))?$/.exec(value.trim());
@@ -15,11 +16,6 @@ export function fromCents(cents: bigint): string {
   const sign = cents < 0n ? "-" : "";
   const abs = cents < 0n ? -cents : cents;
   return `${sign}${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`;
-}
-
-/** Two-decimal share of a decimal amount (percent with two decimals), rounded down. */
-export function shareOf(totalMillion: string, percent: string): string {
-  return fromCents((toCents(totalMillion) * toCents(percent)) / 10000n);
 }
 
 const DAY = 86_400_000;
@@ -69,30 +65,26 @@ export interface Stage {
  */
 export function cutMilestones(
   stages: Stage[],
-  valueMillion: string,
+  valueVnd: string,
   startDate: string,
   endDate: string,
 ) {
   const ordered = [...stages].sort((a, b) => a.sequence - b.sequence);
   const due = scheduleDueDates(startDate, endDate, ordered);
-  let allocated = 0n;
-  return ordered.map((stage, index) => {
-    const value =
-      index === ordered.length - 1
-        ? fromCents(toCents(valueMillion) - allocated)
-        : shareOf(valueMillion, stage.paymentPercent);
-    allocated += toCents(value);
-    return {
-      sequence: stage.sequence,
-      type: stage.type,
-      name: stage.name,
-      paymentPercent: stage.paymentPercent,
-      valueMillion: value,
-      dueDate: due[stage.sequence],
-      eventTypes: stage.eventTypes,
-      latePenalty: stage.latePenalty,
-      approval: stage.approval,
-      source: "WORKFLOW" as const,
-    };
-  });
+  const amounts = splitVnd(
+    valueVnd,
+    ordered.map((stage) => stage.paymentPercent),
+  );
+  return ordered.map((stage, index) => ({
+    sequence: stage.sequence,
+    type: stage.type,
+    name: stage.name,
+    paymentPercent: stage.paymentPercent,
+    plannedVnd: amounts[index],
+    dueDate: due[stage.sequence],
+    eventTypes: stage.eventTypes,
+    latePenalty: stage.latePenalty,
+    approval: stage.approval,
+    source: "WORKFLOW" as const,
+  }));
 }

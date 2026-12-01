@@ -43,8 +43,10 @@ void bootstrapService({
   module: ServiceModule,
   name: "contract",
   port: 3002,
-  // The seed templates are written once, before the first request.
+  // The seed templates are written once, and stored money moved to whole VND, before the first
+  // request.
   beforeListen: async (app) => {
     await app.get(TemplatesService).seed();
+    await app.get(ContractsService).upgradeStoredMoney();
   },
 });

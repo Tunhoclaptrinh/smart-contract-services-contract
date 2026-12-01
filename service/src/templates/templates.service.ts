@@ -7,6 +7,7 @@ import {
   contractTemplateSeeds,
   workflowSeeds,
 } from "./seed";
+import { upgradeTemplateMoney } from "../contracts/money";
 
 /** Rows the caller may use: the shared seed rows and the caller's own company copies (N2). */
 const visibleTo = (actor: Actor) => (row: RecordEntity) =>
@@ -27,11 +28,18 @@ export class TemplatesService {
   async seed() {
     const now = new Date().toISOString();
     const stamp = { version: 1, createdAt: now, updatedAt: now };
-    await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
-      if (items.length) return;
-      for (const template of contractTemplateSeeds())
-        items.push({ ...template, ...stamp });
-    });
+    const templates = await this.repo.list(CONTRACT_TEMPLATES);
+    // Seeded once; templates written before money was whole VND move to it.
+    if (
+      !templates.length ||
+      templates.some((row) => upgradeTemplateMoney(structuredClone(row)))
+    )
+      await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
+        if (!items.length)
+          for (const template of contractTemplateSeeds())
+            items.push({ ...template, ...stamp });
+        items.forEach(upgradeTemplateMoney);
+      });
     await this.repo.mutate(MILESTONE_TEMPLATES, (items) => {
       if (items.length) return;
       for (const workflow of workflowSeeds())
@@ -78,7 +86,7 @@ export class TemplatesService {
           signerRoles: row.signerRoles,
           contractType: row.contractType,
           approvalPolicy: row.approvalPolicy,
-          valueMillion: row.valueMillion,
+          valueVnd: row.valueVnd,
           graceDays: row.graceDays,
           penaltyRatePct: row.penaltyRatePct,
           maxPenaltyPct: row.maxPenaltyPct,
