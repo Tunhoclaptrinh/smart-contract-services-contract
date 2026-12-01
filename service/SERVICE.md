@@ -35,8 +35,8 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/package.ts` | Phần của contract trong gói hợp đồng v1 (`toPackageTerms`): điều khoản, mã hai bên, mốc (tiền theo đồng, phạt của hợp đồng chép xuống từng mốc, vai duyệt theo `approvalPolicy`), thành viên tách theo nhiệm vụ; mở từ AGREED (`PACKAGE_STATES`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`, dùng thẳng mã `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` từ chassis) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
-| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members` |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`), gói điều khoản cho signing (`packageTerms`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`, `GET /contracts/{id}/package`, `GET`, `POST /contracts/{id}/comments` |
 
 ## Sơ đồ luồng
 
@@ -97,6 +97,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `CONFIRM` thành viên mỗi bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi bằng token của thành viên có `signing:sign` hoặc `signing:cancel` | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
+| `GET /contracts/{id}/package` | `contracts:read`, thành viên (signing gọi bằng token của thành viên) | 404 `RECORD_NOT_FOUND` (BR-A01); 409 `CONTRACT_NOT_AGREED` (chưa AGREED) |
 | `GET /contracts/{id}/comments` | `contracts:read`, thành viên | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `POST /contracts/{id}/comments` | `contracts:read`, thành viên | 400 nội dung rỗng; 404 (BR-A01); 409 `CONTRACT_LOCKED` (từ AGREED, đã huỷ) |
 
@@ -104,7 +105,7 @@ Chi tiết (schema, hành động chuyển trạng thái) ở `openapi.yaml`. M�
 §4: `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PAYMENT_SPLIT_INVALID` (BR-A03),
 `MILESTONE_DATES_INVALID` (BR-A04). Đã làm: `GET /templates`, `POST /contracts`, `GET /contracts`,
 `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`
-(đủ 7 hành động), `GET`, `POST /contracts/{id}/comments`.
+(đủ 7 hành động), `GET /contracts/{id}/package` (gói điều khoản cho signing), `GET`, `POST /contracts/{id}/comments`.
 
 ## Sự kiện
 
