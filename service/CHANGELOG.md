@@ -5,6 +5,11 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Gói hợp đồng v1, phần của contract (TV2_GOI_HOP_DONG.md, chốt 28/11): `toPackageTerms` trong
+  `contracts/package.ts` và `GET /contracts/{id}/package` (từ AGREED, thành viên; 409
+  `CONTRACT_NOT_AGREED` trước đó) để signing (TV3) dựng gói; test `service/test/package.test.mjs`
+  và ca HTTP trong `service/test/contracts.test.mjs`.
+
 - Tiền theo đồng đầy đủ (D3, `money-vnd.v1`): `valueVnd` thay `valueMillion` ở hợp đồng và mẫu,
   `plannedVnd` ở từng mốc; chia tiền mốc bằng hàm chung `money.ts`; bản ghi cũ theo triệu đổi một
   lần lúc khởi động; test `service/test/money.test.mjs`, `service/test/templates.test.mjs`.
