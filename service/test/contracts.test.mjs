@@ -950,3 +950,42 @@ test("the last CONFIRM writes contract.agreed once; UNLOCK writes nothing", asyn
   assert.deepEqual(events[1].data, { contractId: data.id });
   assert.equal(events[1].actor.id, "u-supplier");
 });
+
+test("GET package: the agreed terms in the package's shape, members only", async () => {
+  const data = await readyDraft();
+  const early = await call("GET", `/contracts/${data.id}/package`, owner);
+  assert.equal(early.status, 409, "the terms may still change");
+  assert.equal((await early.json()).code, "CONTRACT_NOT_AGREED");
+
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+
+  const res = await call("GET", `/contracts/${data.id}/package`, supplier);
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const terms = (await res.json()).data;
+  assert.equal(terms.contract.id, data.id);
+  assert.equal(terms.contract.valueVnd, "1234570000");
+  assert.equal(terms.contract.legalProfile, "COMMERCIAL");
+  assert.deepEqual(terms.parties, {
+    buyer: { id: "B010" },
+    supplier: { id: "S015" },
+  });
+  const total = terms.milestones.reduce(
+    (sum, m) => sum + BigInt(m.plannedVnd),
+    0n,
+  );
+  assert.equal(String(total), terms.contract.valueVnd);
+  assert.ok(
+    terms.members.some(
+      (m) =>
+        m.userId === "u-supplier" &&
+        m.duty === "EXECUTOR" &&
+        m.milestones.join() === "2,4",
+    ),
+  );
+
+  const hidden = await call("GET", `/contracts/${data.id}/package`, stranger);
+  assert.equal(hidden.status, 404);
+  assert.equal((await hidden.json()).code, "RECORD_NOT_FOUND");
+});

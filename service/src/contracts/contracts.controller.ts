@@ -90,6 +90,13 @@ export class ContractsController {
     return this.contracts.transition(actor, id, body);
   }
 
+  // Signing (TV3) forwards a member's token, so membership is the check, as for reading.
+  @Get(":id/package")
+  @RequirePermission("contracts:read")
+  packageTerms(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.contracts.packageTerms(actor, id);
+  }
+
   @Get(":id/comments")
   @RequirePermission("contracts:read")
   comments(@CurrentUser() actor: Actor, @Param("id") id: string) {

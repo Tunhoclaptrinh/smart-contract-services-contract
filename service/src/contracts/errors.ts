@@ -25,6 +25,8 @@ export const CODES = {
   REASON_REQUIRED: "REASON_REQUIRED",
   /** BR-A08: CONFIRM of a version the terms have moved past; read the contract again. */
   CONFIRMATION_RESET: "CONFIRMATION_RESET",
+  /** The package of terms asked for before both parties agreed. */
+  NOT_AGREED: "CONTRACT_NOT_AGREED",
 } as const;
 
 /**

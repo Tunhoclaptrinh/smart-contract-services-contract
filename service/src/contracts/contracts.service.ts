@@ -36,6 +36,7 @@ import {
   legalProfileOf,
   penaltyCapProblems,
 } from "./legal";
+import { PACKAGE_STATES, toPackageTerms } from "./package";
 import { reviewProblems } from "./review";
 import { canTransition, TRANSITIONS, type Action } from "./transitions";
 import {
@@ -545,6 +546,17 @@ export class ContractsService {
       ],
     );
     return this.view(updated);
+  }
+
+  /**
+   * GET /contracts/{id}/package: the contract's part of the signed package (`toPackageTerms`) for
+   * signing (TV3), from AGREED on; earlier the terms may still change (409 CONTRACT_NOT_AGREED).
+   */
+  async packageTerms(actor: Actor, id: string) {
+    const row = await this.visible(actor, id);
+    if (!PACKAGE_STATES.has(String(row.state)))
+      throw new ConflictException(CODES.NOT_AGREED);
+    return toPackageTerms(row);
   }
 
   /** GET /contracts/{id}/comments: the thread, oldest first, for whoever sees the contract. */

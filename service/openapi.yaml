@@ -314,6 +314,38 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), REASON_REQUIRED",
           }
+  /contracts/{id}/package:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    get:
+      tags: [contracts]
+      summary: The contract's part of the signed package (for signing, TV3)
+      description: >
+        The agreed terms in the shape of `contract-package.v1.json`: `contract`, the parties' ids,
+        `milestones` (amounts in whole VND adding up to `valueVnd`, the contract's late penalty
+        copied to each, approval roles by `approvalPolicy`) and `members` (one entry per duty, a
+        member without duties as REPRESENTATIVE). Signing adds the parties' names, the sealed
+        document, the signatures and the rule set. Open from AGREED on, to members.
+      responses:
+        "200":
+          description: Package terms
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      { data: { $ref: "#/components/schemas/PackageTerms" } }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND (also when the caller is not a member, BR-A01)",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "CONTRACT_NOT_AGREED (before AGREED the terms may still change)",
+          }
   /contracts/{id}/comments:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -666,6 +698,95 @@ components:
           description: "documents this member submits; each belongs to one party (BR-A06)"
           uniqueItems: true
           items: { $ref: "#/components/schemas/EventType" }
+    PackageTerms:
+      type: object
+      description: "The contract's part of SCW_CONTRACT_PACKAGE_V1 (packages/contracts/schemas/contract-package.v1.json)"
+      required: [contract, parties, milestones, members]
+      properties:
+        contract:
+          type: object
+          required:
+            [
+              id,
+              code,
+              title,
+              type,
+              valueVnd,
+              start,
+              end,
+              approvalPolicy,
+              legalProfile,
+            ]
+          properties:
+            id: { type: string }
+            code: { type: string }
+            title: { type: string }
+            type: { $ref: "#/components/schemas/ContractType" }
+            valueVnd: { $ref: "#/components/schemas/Vnd" }
+            start: { $ref: "#/components/schemas/IsoDate" }
+            end: { $ref: "#/components/schemas/IsoDate" }
+            approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+            legalProfile: { type: string, example: COMMERCIAL }
+            paymentTermDays: { type: integer, nullable: true }
+            latePaymentRatePct: { type: string, nullable: true }
+        parties:
+          type: object
+          required: [buyer, supplier]
+          properties:
+            buyer: { type: object, properties: { id: { type: string } } }
+            supplier: { type: object, properties: { id: { type: string } } }
+        milestones:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                sequence,
+                type,
+                name,
+                due,
+                percent,
+                plannedVnd,
+                requiredEvents,
+                approvalRoles,
+              ]
+            properties:
+              sequence: { type: integer, minimum: 1 }
+              type: { $ref: "#/components/schemas/MilestoneType" }
+              name: { type: string }
+              due: { $ref: "#/components/schemas/IsoDate" }
+              percent: { $ref: "#/components/schemas/Percent" }
+              plannedVnd: { $ref: "#/components/schemas/Vnd" }
+              requiredEvents:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/EventType" },
+                }
+              approvalRoles:
+                {
+                  type: array,
+                  items: { type: string },
+                  example: [CONTRACT_OWNER, SECONDARY_APPROVER],
+                }
+              graceDays: { type: integer, minimum: 0 }
+              penaltyRatePct: { $ref: "#/components/schemas/Percent" }
+              maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
+              latePenalty: { type: boolean }
+        members:
+          type: array
+          items:
+            type: object
+            required: [userId, side, duty]
+            properties:
+              userId: { type: string }
+              side: { $ref: "#/components/schemas/Party" }
+              duty: { enum: [EXECUTOR, APPROVER, REPRESENTATIVE] }
+              milestones: { type: array, items: { type: integer } }
+              eventTypes:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/EventType" },
+                }
     Confirmation:
       type: object
       properties:
