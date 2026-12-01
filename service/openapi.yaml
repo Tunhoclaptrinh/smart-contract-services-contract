@@ -321,11 +321,13 @@ paths:
       tags: [contracts]
       summary: The contract's part of the signed package (for signing, TV3)
       description: >
-        The agreed terms in the shape of `contract-package.v1.json`: `contract`, the parties' ids,
-        `milestones` (amounts in whole VND adding up to `valueVnd`, the contract's late penalty
-        copied to each, approval roles by `approvalPolicy`) and `members` (one entry per duty, a
-        member without duties as REPRESENTATIVE). Signing adds the parties' names, the sealed
-        document, the signatures and the rule set. Open from AGREED on, to members.
+        The agreed schema fields: contract, parties with stored organization names, milestones,
+        members and the pinned ruleSet (id and version). Signing only adds schema, document and
+        signatures. No paymentTermDays, latePaymentRatePct or milestone.name appear in these
+        terms: GET /contracts/{id} retains them in packageMetadata and its existing detail fields.
+        Legacy rule releases are inferred from the frozen template snapshot, then the selected
+        type template. Missing real party names return PARTY_NAME_UNAVAILABLE instead of code
+        placeholders. Open from AGREED on, to members only.
       responses:
         "200":
           description: Package terms
@@ -344,7 +346,7 @@ paths:
         "409":
           {
             $ref: "#/components/responses/Problem",
-            description: "CONTRACT_NOT_AGREED (before AGREED the terms may still change)",
+            description: "CONTRACT_NOT_AGREED, RULE_SET_UNAVAILABLE or PARTY_NAME_UNAVAILABLE (historical data needs an explicit backfill)",
           }
   /contracts/{id}/comments:
     parameters:
@@ -538,6 +540,8 @@ components:
             example: "CONTRACT_OWNER;SUPPLIER",
           }
         contractType: { $ref: "#/components/schemas/ContractType" }
+        ruleSetId: { type: string, example: R_GOODS_STD }
+        ruleSetVersion: { type: string, example: "1.0.0" }
         approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
         valueVnd: { $ref: "#/components/schemas/Vnd" }
         graceDays: { type: integer }
@@ -565,6 +569,8 @@ components:
     Workflow:
       type: object
       properties:
+        ruleSetId: { type: string, example: R_SERVICE_STD }
+        ruleSetVersion: { type: string, example: "1.0.0" }
         id: { $ref: "#/components/schemas/WorkflowTemplate" }
         contractType: { $ref: "#/components/schemas/ContractType" }
         organizationId:
@@ -586,6 +592,17 @@ components:
       type: object
       additionalProperties: false
       properties:
+        ruleSetId:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
+          description: Optional explicit selection from visible templates of this contract type; server pins the configured ruleSetVersion. Unknown/type-incompatible choices return 422 INVALID_OPTION.
+        supplierName:
+          type: string
+          maxLength: 250
+          pattern: '\S'
+          description: Optional organization display name stated in the draft and confirmed with its terms. Otherwise captured from the supplier organization JWT on CONFIRM. Buyer name comes only from the buyer JWT.
         version: { type: integer, minimum: 1 }
         title: { type: string, minLength: 1, maxLength: 250 }
         type: { $ref: "#/components/schemas/ContractType" }
@@ -698,13 +715,43 @@ components:
           description: "documents this member submits; each belongs to one party (BR-A06)"
           uniqueItems: true
           items: { $ref: "#/components/schemas/EventType" }
+    RuleSet:
+      type: object
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id: { type: string, example: R_SERVICE_STD }
+        version: { type: string, example: "1.0.0" }
+    PackageParty:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string, minLength: 1 }
+    PackageMetadata:
+      type: object
+      description: Display/payment metadata from GET contract detail, excluded from the immutable package terms.
+      properties:
+        paymentTermDays: { type: [integer, "null"] }
+        latePaymentRatePct: { type: [string, "null"] }
+        milestones:
+          type: array
+          items:
+            type: object
+            properties:
+              sequence: { type: integer }
+              name: { type: string }
     PackageTerms:
       type: object
       description: "The contract's part of SCW_CONTRACT_PACKAGE_V1 (packages/contracts/schemas/contract-package.v1.json)"
-      required: [contract, parties, milestones, members]
+      additionalProperties: false
+      required: [contract, parties, milestones, members, ruleSet]
       properties:
+        ruleSet: { $ref: "#/components/schemas/RuleSet" }
         contract:
           type: object
+          additionalProperties: false
           required:
             [
               id,
@@ -727,23 +774,22 @@ components:
             end: { $ref: "#/components/schemas/IsoDate" }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
             legalProfile: { type: string, example: COMMERCIAL }
-            paymentTermDays: { type: integer, nullable: true }
-            latePaymentRatePct: { type: string, nullable: true }
         parties:
           type: object
+          additionalProperties: false
           required: [buyer, supplier]
           properties:
-            buyer: { type: object, properties: { id: { type: string } } }
-            supplier: { type: object, properties: { id: { type: string } } }
+            buyer: { $ref: "#/components/schemas/PackageParty" }
+            supplier: { $ref: "#/components/schemas/PackageParty" }
         milestones:
           type: array
           items:
             type: object
+            additionalProperties: false
             required:
               [
                 sequence,
                 type,
-                name,
                 due,
                 percent,
                 plannedVnd,
@@ -753,7 +799,6 @@ components:
             properties:
               sequence: { type: integer, minimum: 1 }
               type: { $ref: "#/components/schemas/MilestoneType" }
-              name: { type: string }
               due: { $ref: "#/components/schemas/IsoDate" }
               percent: { $ref: "#/components/schemas/Percent" }
               plannedVnd: { $ref: "#/components/schemas/Vnd" }
@@ -776,6 +821,7 @@ components:
           type: array
           items:
             type: object
+            additionalProperties: false
             required: [userId, side, duty]
             properties:
               userId: { type: string }
@@ -824,6 +870,11 @@ components:
         - $ref: "#/components/schemas/ContractSummary"
         - type: object
           properties:
+            ruleSetId: { type: string }
+            ruleSetVersion: { type: string, readOnly: true }
+            buyerName: { type: [string, "null"], readOnly: true }
+            supplierName: { type: [string, "null"] }
+            packageMetadata: { $ref: "#/components/schemas/PackageMetadata" }
             templateId: { type: string }
             templateVersion: { type: integer }
             templateSnapshot:
@@ -833,6 +884,9 @@ components:
                 id: { type: string }
                 version: { type: integer }
                 name: { type: string }
+                contractType: { $ref: "#/components/schemas/ContractType" }
+                ruleSetId: { type: string }
+                ruleSetVersion: { type: string }
                 documentBody: { type: string }
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
             reviewerId: { type: string }

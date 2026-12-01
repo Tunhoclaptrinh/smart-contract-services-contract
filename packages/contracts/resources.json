@@ -143,6 +143,27 @@
           "SOFTWARE_IMPLEMENTATION",
           "MAINTENANCE"
         ]
+      },
+      {
+        "key": "ruleSetId",
+        "type": "string",
+        "maxLength": 60,
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+      },
+      {
+        "key": "ruleSetVersion",
+        "type": "string",
+        "maxLength": 60
+      },
+      {
+        "key": "buyerName",
+        "type": "string",
+        "maxLength": 250
+      },
+      {
+        "key": "supplierName",
+        "type": "string",
+        "maxLength": 250
       }
     ]
   },
@@ -205,6 +226,17 @@
         "min": 0,
         "max": 36500,
         "integer": true
+      },
+      {
+        "key": "ruleSetId",
+        "type": "string",
+        "maxLength": 60,
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+      },
+      {
+        "key": "ruleSetVersion",
+        "type": "string",
+        "maxLength": 60
       }
     ]
   },

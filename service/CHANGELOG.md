@@ -5,6 +5,16 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- `GET /contracts/{id}/package` trả tên tổ chức và ruleSet có ID/version thật theo template/loại;
+  ghim release trên hợp đồng mới, suy ra từ snapshot/template cho hợp đồng cũ. Bổ sung metadata
+  còn thiếu cho seed cũ, giữ release đã được cấu hình và từ chối lựa chọn khác loại.
+- DTO nhận ruleSetId/supplierName khi soạn; snapshot buyerName từ JWT khi tạo và tên tổ chức còn
+  thiếu từ JWT của chính bên xác nhận; đổi supplierId xoá tên cũ. Thiếu dữ liệu lịch sử trả
+  PARTY_NAME_UNAVAILABLE hoặc RULE_SET_UNAVAILABLE, không dùng tên mã hay release default.
+- Phần package chỉ chứa trường của SCW_CONTRACT_PACKAGE_V1. GET chi tiết giữ nguyên dữ liệu hiển
+  thị/thanh toán và thêm packageMetadata; test Ajv 2020 đọc schema chung, kiểm whitelist chặt,
+  legacy, release bất biến và cập nhật qua HTTP. Không thay đổi cách biểu diễn/tính tiền.
+
 - Gói hợp đồng v1, phần của contract (TV2_GOI_HOP_DONG.md, chốt 28/11): `toPackageTerms` trong
   `contracts/package.ts` và `GET /contracts/{id}/package` (từ AGREED, thành viên; 409
   `CONTRACT_NOT_AGREED` trước đó) để signing (TV3) dựng gói; test `service/test/package.test.mjs`

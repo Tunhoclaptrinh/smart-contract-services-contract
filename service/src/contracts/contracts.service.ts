@@ -15,6 +15,7 @@ import {
   type Actor,
   type RecordEntity,
 } from "@sc/nest-common";
+import { configuredRuleSet } from "../templates/rule-sets";
 import { TemplatesService } from "../templates/templates.service";
 import type { Stage } from "./schedule";
 import { cutMilestones } from "./schedule";
@@ -98,6 +99,12 @@ function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
   if (actor.organizationId === row.organizationId) return "BUYER";
   if (actor.organizationId === row.supplierId) return "SUPPLIER";
   return undefined;
+}
+
+/** The signed organization claim may fall back to its id when no display name is known. */
+function organizationName(actor: Actor): string | undefined {
+  const name = actor.roleChipOrganization?.trim();
+  return name && name !== actor.organizationId ? name : undefined;
 }
 
 /**
@@ -194,8 +201,23 @@ export class ContractsService {
     if (template.version !== input.templateVersion)
       throw new ConflictException(CODES.VERSION_CONFLICT);
 
+    const ruleSet = await this.templates.resolveRuleSet(
+      actor.organizationId,
+      template.id,
+      input.type,
+      input.ruleSetId,
+    );
+    if (!ruleSet) {
+      if (input.ruleSetId !== undefined)
+        throw unprocessable({ ruleSetId: "INVALID_OPTION" });
+      throw new ConflictException(CODES.RULE_SET_UNAVAILABLE);
+    }
     // The template fills what the caller left out; the caller may change any of it.
     const terms = {
+      ruleSetId: ruleSet.id,
+      ruleSetVersion: ruleSet.version,
+      buyerName: organizationName(actor) ?? null,
+      supplierName: input.supplierName?.trim() ?? null,
       reviewerId: input.reviewerId ?? null,
       approvalPolicy: input.approvalPolicy ?? template.approvalPolicy,
       graceDays: input.graceDays ?? template.graceDays,
@@ -273,6 +295,9 @@ export class ContractsService {
             id: template.id,
             version: template.version,
             name: template.name,
+            contractType: terms.type,
+            ruleSetId: ruleSet.id,
+            ruleSetVersion: ruleSet.version,
             documentBody: template.documentBody ?? "",
           },
           workflowTemplate: workflow.id,
@@ -343,7 +368,13 @@ export class ContractsService {
 
   /** GET /contracts/{id}: 404 for anyone who may not see it (BR-A01). */
   async get(actor: Actor, id: string) {
-    return this.view(await this.visible(actor, id));
+    const row = await this.visible(actor, id);
+    const ruleSet = await this.contractRuleSet(row);
+    return this.view({
+      ...row,
+      ruleSetId: ruleSet.id,
+      ruleSetVersion: ruleSet.version,
+    });
   }
 
   /**
@@ -361,6 +392,17 @@ export class ContractsService {
       Object.entries(sent).filter(([, value]) => value !== undefined),
     ) as Omit<UpdateContractDto, "version">;
     const terms: Record<string, unknown> = { ...current, ...changes };
+    const ruleSet =
+      changes.ruleSetId !== undefined ||
+      (changes.type !== undefined && changes.type !== current.type)
+        ? await this.templates.resolveRuleSet(
+            String(current.organizationId),
+            String(current.templateId),
+            String(terms.type),
+            changes.ruleSetId,
+          )
+        : await this.contractRuleSet(current);
+    if (!ruleSet) throw unprocessable({ ruleSetId: "INVALID_OPTION" });
     const problems = termProblems(actor, terms);
     if (Object.keys(problems).length) throw unprocessable(problems);
 
@@ -383,6 +425,14 @@ export class ContractsService {
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
         Object.assign(row, changes, {
+          ruleSetId: ruleSet.id,
+          ruleSetVersion: ruleSet.version,
+          ...(changes.supplierName !== undefined
+            ? { supplierName: changes.supplierName.trim() }
+            : changes.supplierId !== undefined &&
+                changes.supplierId !== current.supplierId
+              ? { supplierName: null }
+              : {}),
           title: String(terms.title).trim(),
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
@@ -556,7 +606,43 @@ export class ContractsService {
     const row = await this.visible(actor, id);
     if (!PACKAGE_STATES.has(String(row.state)))
       throw new ConflictException(CODES.NOT_AGREED);
-    return toPackageTerms(row);
+    const ruleSet = await this.contractRuleSet(row);
+    const side = partyOf(actor, row);
+    return toPackageTerms({
+      ...row,
+      ruleSetId: ruleSet.id,
+      ruleSetVersion: ruleSet.version,
+      buyerName:
+        row.buyerName ||
+        (side === "BUYER" ? organizationName(actor) : undefined),
+      supplierName:
+        row.supplierName ||
+        (side === "SUPPLIER" ? organizationName(actor) : undefined),
+    });
+  }
+
+  /** Older contracts use their frozen template release first, then their visible type template. */
+  private async contractRuleSet(row: RecordEntity) {
+    const frozen = configuredRuleSet(row);
+    if (frozen) return frozen;
+    const snapshot = row.templateSnapshot as
+      Record<string, unknown> | undefined;
+    const template = configuredRuleSet(snapshot);
+    if (
+      template &&
+      (snapshot?.contractType === undefined ||
+        snapshot.contractType === row.type) &&
+      (row.ruleSetId === undefined || row.ruleSetId === template.id)
+    )
+      return template;
+    const inferred = await this.templates.resolveRuleSet(
+      String(row.organizationId),
+      String(row.templateId),
+      String(row.type),
+      row.ruleSetId as string | undefined,
+    );
+    if (!inferred) throw new ConflictException(CODES.RULE_SET_UNAVAILABLE);
+    return inferred;
   }
 
   /** GET /contracts/{id}/comments: the thread, oldest first, for whoever sees the contract. */
@@ -690,8 +776,11 @@ export class ContractsService {
             },
           ];
           const both = new Set(confirmations.map((item) => item.party)).size;
+          const name = organizationName(actor);
+          const nameField = party === "BUYER" ? "buyerName" : "supplierName";
           return {
             confirmations,
+            ...(!row[nameField] && name ? { [nameField]: name } : {}),
             ...(both === 2 && { state: TRANSITIONS.CONFIRM.to }),
           };
         };
@@ -761,6 +850,20 @@ export class ContractsService {
   private view(row: RecordEntity) {
     return {
       ...this.summary(row),
+      ruleSetId: row.ruleSetId,
+      ruleSetVersion: row.ruleSetVersion,
+      buyerName: row.buyerName ?? null,
+      supplierName: row.supplierName ?? null,
+      packageMetadata: {
+        paymentTermDays: row.paymentTermDays ?? null,
+        latePaymentRatePct: row.latePaymentRatePct ?? null,
+        milestones: ((row.milestones ?? []) as Milestone[]).map(
+          (milestone) => ({
+            sequence: milestone.sequence,
+            name: milestone.name,
+          }),
+        ),
+      },
       templateId: row.templateId,
       templateVersion: row.templateVersion,
       templateSnapshot: row.templateSnapshot,

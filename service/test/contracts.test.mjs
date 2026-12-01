@@ -49,7 +49,10 @@ const actor = (id, role, organizationId) =>
     displayName: id,
     role,
     organizationId,
-    roleChipOrganization: organizationId,
+    roleChipOrganization:
+      { B010: "Nova An Business JSC", S015: "Phú Minh Technology JSC" }[
+        organizationId
+      ] ?? organizationId,
     partyId: null,
     title: "",
     permissions: [],
@@ -95,6 +98,9 @@ test("a buyer drafts from a template: DRAFT, version 1, a code, the template cop
     id: "BUYER_FIRST",
     version: 1,
     name: "Bên mua ký trước",
+    contractType: "GOODS_SUPPLY",
+    ruleSetId: "R_GOODS_STD",
+    ruleSetVersion: "1.0.0",
     documentBody: "",
   });
   // Terms the caller left out come from the template.
@@ -968,8 +974,8 @@ test("GET package: the agreed terms in the package's shape, members only", async
   assert.equal(terms.contract.valueVnd, "1234570000");
   assert.equal(terms.contract.legalProfile, "COMMERCIAL");
   assert.deepEqual(terms.parties, {
-    buyer: { id: "B010" },
-    supplier: { id: "S015" },
+    buyer: { id: "B010", name: "Nova An Business JSC" },
+    supplier: { id: "S015", name: "Phú Minh Technology JSC" },
   });
   const total = terms.milestones.reduce(
     (sum, m) => sum + BigInt(m.plannedVnd),
@@ -988,4 +994,124 @@ test("GET package: the agreed terms in the package's shape, members only", async
   const hidden = await call("GET", `/contracts/${data.id}/package`, stranger);
   assert.equal(hidden.status, 404);
   assert.equal((await hidden.json()).code, "RECORD_NOT_FOUND");
+});
+
+test("rule releases follow the contract type even with a generic signing-order template", async () => {
+  for (const [type, ruleSetId] of Object.entries({
+    GOODS_SUPPLY: "R_GOODS_STD",
+    SERVICES: "R_SERVICE_STD",
+    SOFTWARE_IMPLEMENTATION: "R_SOFTWARE_STD",
+    MAINTENANCE: "R_MAINTENANCE_STD",
+  })) {
+    const res = await create({ type });
+    assert.equal(res.status, 201);
+    const contract = (await res.json()).data;
+    assert.equal(contract.ruleSetId, ruleSetId);
+    assert.equal(contract.ruleSetVersion, "1.0.0");
+    assert.equal(contract.templateSnapshot.ruleSetId, ruleSetId);
+  }
+});
+
+test("draft rule selection validates shape, known options and type compatibility", async () => {
+  for (const ruleSetId of [
+    null,
+    "",
+    42,
+    "invalid id",
+    " R_SERVICE_STD",
+    "x".repeat(61),
+  ]) {
+    const res = await create({ ruleSetId });
+    assert.equal(res.status, 400, JSON.stringify(ruleSetId));
+    assert.ok(
+      (await res.json()).errors.some((error) => error.field === "ruleSetId"),
+    );
+  }
+  for (const ruleSetId of ["R_UNKNOWN", "R_SERVICE_STD"]) {
+    const res = await create({ ruleSetId });
+    assert.equal(res.status, 422);
+    assert.ok(
+      (await res.json()).errors.some(
+        (error) =>
+          error.field === "ruleSetId" && error.code === "INVALID_OPTION",
+      ),
+    );
+  }
+  const selected = await create({
+    type: "SERVICES",
+    ruleSetId: "R_SERVICE_STD",
+  });
+  assert.equal(selected.status, 201);
+  assert.equal((await selected.json()).data.ruleSetId, "R_SERVICE_STD");
+  const spoofed = await create({
+    ruleSetVersion: "9.0.0",
+    buyerName: "Forged",
+  });
+  assert.equal(spoofed.status, 400);
+});
+
+test("editing type updates the rule release and invalid draft selection does not consume the version", async () => {
+  const { data } = await (await create()).json();
+  const invalid = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    ruleSetId: "R_UNKNOWN",
+  });
+  assert.equal(invalid.status, 422);
+  const updated = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    type: "SERVICES",
+    ruleSetId: "R_SERVICE_STD",
+  });
+  assert.equal(updated.status, 200);
+  const after = (await updated.json()).data;
+  assert.equal(after.ruleSetId, "R_SERVICE_STD");
+  assert.equal(after.ruleSetVersion, "1.0.0");
+  assert.equal(after.version, 2);
+});
+
+test("supplier names are draft metadata; changing suppliers cannot retain the previous name", async () => {
+  const { data } = await (
+    await create({ supplierName: "Phú Minh Technology JSC" })
+  ).json();
+  assert.equal(data.buyerName, "Nova An Business JSC");
+  assert.equal(data.supplierName, "Phú Minh Technology JSC");
+  const changed = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    supplierId: "S016",
+  });
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json()).data.supplierName, null);
+  for (const supplierName of [null, "  ", 42])
+    assert.equal((await create({ supplierName })).status, 400);
+});
+
+test("package keeps only schema fields while detail retains the payment and display metadata", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  const terms = (
+    await (await call("GET", `/contracts/${data.id}/package`, owner)).json()
+  ).data;
+  assert.deepEqual(terms.ruleSet, { id: "R_GOODS_STD", version: "1.0.0" });
+  assert.equal(terms.parties.supplier.name, "Phú Minh Technology JSC");
+  assert.equal("paymentTermDays" in terms.contract, false);
+  assert.equal("latePaymentRatePct" in terms.contract, false);
+  assert.ok(terms.milestones.every((milestone) => !("name" in milestone)));
+  assert.equal("packageMetadata" in terms, false);
+  const detail = (
+    await (await call("GET", `/contracts/${data.id}`, owner)).json()
+  ).data;
+  assert.equal(detail.packageMetadata.paymentTermDays, 30);
+  assert.equal(detail.packageMetadata.latePaymentRatePct, "10.00");
+  assert.equal(
+    detail.packageMetadata.milestones[0].name,
+    detail.milestones[0].name,
+  );
+  const frozen = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    ruleSetId: "R_GOODS_STD",
+  });
+  assert.equal(frozen.status, 409);
+  assert.equal((await frozen.json()).code, "CONTRACT_LOCKED");
 });

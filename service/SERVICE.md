@@ -21,8 +21,9 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | Tệp | Làm gì |
 | --- | --- |
 | `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) và đổi tiền đã lưu theo triệu sang đồng (`ContractsService.upgradeStoredMoney`) trước khi nhận request |
-| `templates/seed.ts` | Dữ liệu nạp sẵn: 4 mẫu hợp đồng (thứ tự ký) và 4 quy trình mốc theo loại hợp đồng |
-| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`) |
+| `templates/seed.ts` | 4 mẫu thứ tự ký và 4 quy trình theo loại, mỗi mẫu khai báo ruleSetId/ruleSetVersion |
+| `templates/rule-sets.ts` | ID bộ luật theo loại trong Data Pack, kiểm metadata release (`configuredRuleSet`), bổ sung metadata còn thiếu ở template cũ mà không ghi đè cấu hình |
+| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`), `resolveRuleSet` theo loại/mẫu/tổ chức |
 | `templates/templates.controller.ts` | `GET /templates` |
 | `contracts/money.ts` | Tiền theo đồng đầy đủ bằng hàm chung `money.ts` của chassis: chia giá trị theo tỷ lệ (`splitVnd`, mốc cuối nhận phần dư); đổi bản ghi cũ lưu theo triệu sang đồng (`upgradeContractMoney`, `upgradeTemplateMoney`, `millionToVnd`) |
 | `contracts/schedule.ts` | Tỷ lệ (chuỗi thập phân, tính bằng bigint) và hạn mốc: `scheduleDueDates`, `cutMilestones` (tiền từng mốc chia theo tỷ lệ, mốc cuối nhận phần dư) |
@@ -32,7 +33,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/review.ts` | Điều kiện gửi rà soát (`reviewProblems`): kiểm lại mốc (BR-A03, BR-A04), nhiệm vụ (BR-A06, BR-A07), 1–4 người ký và người ký là thành viên đúng bên |
 | `contracts/events.ts` | Sự kiện phát ra khi chuyển trạng thái (`transitionEvents`): `contract.review_requested` khi gửi rà soát, `contract.agreed` khi hai bên xác nhận |
 | `contracts/legal.ts` | Hồ sơ pháp lý theo loại hợp đồng (P1): trần phạt, căn cứ luật (`LEGAL_PROFILES`, `legalProfileOf`); BR-A05 kiểm trần theo hồ sơ (`penaltyCapProblems`) |
-| `contracts/package.ts` | Phần của contract trong gói hợp đồng v1 (`toPackageTerms`): điều khoản, mã hai bên, mốc (tiền theo đồng, phạt của hợp đồng chép xuống từng mốc, vai duyệt theo `approvalPolicy`), thành viên tách theo nhiệm vụ; mở từ AGREED (`PACKAGE_STATES`) |
+| `contracts/package.ts` | Phần của contract trong gói hợp đồng v1 (`toPackageTerms`): điều khoản, ID và tên thật hai bên, ruleSet đã ghim, mốc (tiền theo đồng, phạt của hợp đồng chép xuống từng mốc, vai duyệt theo `approvalPolicy`), thành viên tách theo nhiệm vụ; mở từ AGREED (`PACKAGE_STATES`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`, dùng thẳng mã `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` từ chassis) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
 | `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`), gói điều khoản cho signing (`packageTerms`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
@@ -53,7 +54,7 @@ sequenceDiagram
   S-->>W: mẫu đang dùng + quy trình mốc (của OPS và của công ty người gọi)
   W->>S: POST /contracts (mẫu, loại, giá trị, thời hạn)
   S->>D: đọc mẫu + quy trình mốc của loại
-  Note over S: kiểm điều khoản (trần 8%, ngày, người ký); chép mẫu (templateSnapshot); cắt mốc
+  Note over S: kiểm điều khoản; ghim ruleSet theo loại/mẫu, tên mua từ JWT; chép templateSnapshot; cắt mốc
   S->>D: ghi contract-drafts (DRAFT, version 1) + nhật ký CREATE
   S-->>W: 201 hợp đồng
   W->>S: PATCH /contracts/{id} (version đã đọc)
@@ -63,7 +64,7 @@ sequenceDiagram
   Note over S: kiểm lại mốc, nhiệm vụ, người ký (reviewProblems)
   S->>D: một giao dịch: state IN_REVIEW + outbox contract.review_requested + nhật ký
   W->>S: CONFIRM (mỗi bên, cùng version)
-  S->>D: đủ hai bên: state AGREED + outbox contract.agreed
+  S->>D: lưu tên tổ chức còn thiếu từ JWT của bên xác nhận; đủ hai bên: AGREED + outbox contract.agreed
   participant B as bus
   D-->>B: OutboxRelay đẩy outbox lên bus (khi có BUS_URL) → audit
   Note over S: signing (TV3) gọi LOCK, UNLOCK, ACTIVATE bằng token người ký
@@ -75,9 +76,9 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
-| contract-templates | Mẫu hợp đồng: thứ tự vai trò ký, điều khoản phạt và giá trị mặc định `valueVnd` (4 mẫu nạp sẵn) | chưa |
-| contract-drafts | Hợp đồng từ lúc soạn: điều khoản (giá trị `valueVnd`, tiền từng mốc `plannedVnd`, đồng đầy đủ), `state`, `version`, `templateSnapshot`, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
-| milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
+| contract-templates | Mẫu: thứ tự ký, điều khoản phạt, valueVnd và ruleSetId/ruleSetVersion (4 mẫu nạp sẵn) | chưa |
+| contract-drafts | Hợp đồng từ lúc soạn: điều khoản (giá trị `valueVnd`, tiền từng mốc `plannedVnd`, đồng đầy đủ), `state`, `version`, `templateSnapshot`, ruleSetId/ruleSetVersion, buyerName/supplierName, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
+| milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm ruleSetId/ruleSetVersion và `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
 | comments | Bình luận rà soát, mỗi bình luận một bản ghi (`contractId`, `userId`, `party`, `text`), chỉ thêm | không, cố ý: khai báo thì CRUD chung `/resources/comments` cho đọc bình luận mọi hợp đồng, bỏ qua BR-A01 |
 | confirmations | Xác nhận điều khoản của từng bên | chưa |
 
@@ -97,7 +98,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `PUT /contracts/{id}/members` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 422 `EXECUTOR_MISSING`, `EVENT_WRONG_SIDE` (BR-A06), `SOD_CONFLICT` (BR-A07), `INVALID_MEMBER`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
 | `POST /contracts/{id}/transitions` | `contracts:read`, rồi theo hành động: `SUBMIT_REVIEW`, `CANCEL` bên mua có `contracts:draft-write`; `REQUEST_CHANGES` bên bán; `CONFIRM` thành viên mỗi bên; `LOCK`, `UNLOCK`, `ACTIVATE` do signing gọi bằng token của thành viên có `signing:sign` hoặc `signing:cancel` | 409 `INVALID_TRANSITION` (BR-A02), `CONFIRMATION_RESET` (BR-A08), `VERSION_CONFLICT`; 403 `PERMISSION_DENIED`; 422 như `PUT` mốc, thành viên khi gửi rà soát, `SIGNER_COUNT`, `INVALID_SIGNER`, `REASON_REQUIRED` |
-| `GET /contracts/{id}/package` | `contracts:read`, thành viên (signing gọi bằng token của thành viên) | 404 `RECORD_NOT_FOUND` (BR-A01); 409 `CONTRACT_NOT_AGREED` (chưa AGREED) |
+| `GET /contracts/{id}/package` | `contracts:read`, thành viên (signing gọi bằng token của thành viên) | 404 `RECORD_NOT_FOUND` (BR-A01); 409 `CONTRACT_NOT_AGREED` (chưa AGREED), `RULE_SET_UNAVAILABLE`, `PARTY_NAME_UNAVAILABLE` |
 | `GET /contracts/{id}/comments` | `contracts:read`, thành viên | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `POST /contracts/{id}/comments` | `contracts:read`, thành viên | 400 nội dung rỗng; 404 (BR-A01); 409 `CONTRACT_LOCKED` (từ AGREED, đã huỷ) |
 
@@ -188,3 +189,91 @@ Những gì service làm thêm cho chắc, và vì sao (dùng cho báo cáo).
 - Sửa hợp đồng kiểm `version` hai lần (trước và trong giao dịch), hai người sửa cùng lúc thì người
   sau nhận 409 thay vì ghi đè; mỗi lần sửa xoá các xác nhận đã có (BR-A08).
 - Lỗi điều khoản trả 422 kèm mọi trường sai một lần (`errors[]`), form đánh dấu được hết.
+
+
+## Gói điều khoản: bộ luật, tên bên và metadata hiển thị
+
+`GET /contracts/{id}/package` giữ nguyên response envelope và năm trường cấp gói:
+`contract`, `parties`, `milestones`, `members`, `ruleSet`. Đây là phần contract sở hữu của
+`SCW_CONTRACT_PACKAGE_V1`; signing thêm `schema`, `document`, `signatures`. DTO/type dùng
+`Pick<ContractPackageV1, ...>`; mapper liệt kê rõ từng trường, không trải toàn bộ bản ghi vào gói.
+`paymentTermDays`, `latePaymentRatePct`, `milestone.name` không nằm trong phần này. Không đổi bất kỳ
+quy tắc hoặc kiểu tiền nào: `valueVnd`, `plannedVnd` vẫn là chuỗi số đồng nguyên.
+
+### Chọn và đóng băng bộ luật
+
+| Loại | ruleSetId của mẫu/quy trình | ruleSetVersion khởi tạo |
+| --- | --- | --- |
+| GOODS_SUPPLY | R_GOODS_STD | 1.0.0 |
+| SERVICES | R_SERVICE_STD | 1.0.0 |
+| SOFTWARE_IMPLEMENTATION | R_SOFTWARE_STD | 1.0.0 |
+| MAINTENANCE | R_MAINTENANCE_STD | 1.0.0 |
+
+ID đối chiếu `contracts.csv` cột `rule_set_id` và `payment_rules.csv` của Data Pack. Data Pack
+không có cột version của bộ luật; `1.0.0` là release khởi tạo được khai báo ở seed, tách biệt
+version số nguyên của template. Decision cần có release cùng ID/version khi triển khai.
+
+Bốn mẫu hợp đồng hiện có là thứ tự ký, mặc định GOODS_SUPPLY, dùng được cho nhiều loại. Nếu loại
+hợp đồng khớp loại của mẫu đã chọn thì ưu tiên release của mẫu đó; nếu khác thì lấy release từ
+quy trình của loại thực tế. Vì vậy BUYER_FIRST + SERVICES dùng R_SERVICE_STD, không dùng R_GOODS_STD.
+`POST` và `PATCH` lúc soạn cho nhận `ruleSetId` tùy chọn; chỉ chọn release đã cấu hình ở mẫu/quy
+trình của loại đó và trong phạm vi tổ chức/OPS. DTO chặn null, kiểu khác string, ID rỗng/sai dạng;
+ID không có hoặc khác loại trả 422 với `errors[{field: ruleSetId, code: INVALID_OPTION}]` theo chassis.
+Version do server lấy từ template, không nhận ruleSetVersion hoặc buyerName trong body.
+
+Hợp đồng mới ghi ruleSetId/ruleSetVersion riêng, đồng thời giữ trong templateSnapshot cùng
+contractType thực tế. Sửa tiêu đề không đổi release đã ghim; đổi loại hợp đồng chọn release của
+loại mới, xoá xác nhận và tăng version như các điều khoản khác. Từ AGREED trở đi không sửa được.
+
+Hợp đồng cũ: ưu tiên release đã lưu trên bản ghi; nếu chưa có thì dùng templateSnapshot cùng loại;
+nếu snapshot chưa có thông tin thì suy từ mẫu đã chọn (kể cả mẫu đã ngừng active), sau đó quy trình
+chuẩn của loại. GET không sửa lịch sử. Trường hợp trước đây chưa lưu version không thể phục dựng
+một release lịch sử đã mất: lần suy ra dùng cấu hình template đang có; trường hợp đó cần rà soát
+trước khi ký. Template thiếu cả hai trường được bổ sung metadata lúc seed; release đã khai báo,
+tên mẫu, version và nội dung quản trị đã chỉnh đều được giữ. Không tạo release `default` khi lỗi;
+không phân giải được trả 409 RULE_SET_UNAVAILABLE.
+
+### Quyết định về tên tổ chức (mục 3)
+
+Contract chưa có danh bạ tổ chức riêng. Identity có CRUD `/resources/organizations`, nhưng quyền
+đọc không được bảo đảm cho người soạn CONTRACT_OWNER; chưa có hợp đồng tra cứu tổ chức liên service
+cho luồng này. Không đọc database identity, không thêm lời gọi endpoint giả định.
+
+Phương án nhỏ nhất trong repo này:
+
+- `buyerName` chụp từ claim `roleChipOrganization` đã được JWT xác thực lúc tạo; claim trống hoặc
+  bằng organizationId được xem là chưa biết tên, không dùng mã thay tên.
+- `supplierName` tùy chọn khi soạn (string không rỗng, tối đa 250 ký tự), là tên được ghi trong điều
+  khoản để hai bên xác nhận; đây không phải một lần xác minh pháp nhân qua identity.
+- Nếu tên còn thiếu, CONFIRM của mỗi bên chụp tên tổ chức của chính bên đó từ JWT. Tên đã được lưu
+  trong điều khoản không tự đổi theo lần đăng nhập sau. Đổi supplierId khi soạn phải gửi tên mới
+  hoặc tên cũ bị xoá; xác nhận cũ cũng bị xoá theo luồng hiện có.
+- Với dữ liệu cũ, GET package có thể dùng tên của chính bên đang gọi nếu chưa lưu; không ghi ngầm
+  vào DB. Nếu vẫn thiếu tên bên kia, trả 409 PARTY_NAME_UNAVAILABLE. Không có nguồn đáng tin để
+  tự suy ra tên tổ chức khác. Dữ liệu AGREED cũ cần backfill được duyệt hoặc một endpoint lookup
+  identity được chốt riêng; repo này không tự sửa hợp đồng đã thoả thuận.
+
+### Web, signing và ghi chú cho PR tích hợp
+
+GET `/contracts/{id}` giữ mọi trường chi tiết cũ và thêm `packageMetadata` gồm paymentTermDays,
+latePaymentRatePct và danh sách `{ sequence, name }`. UI đọc tên mốc/điều khoản thanh toán ở đây;
+không đưa packageMetadata vào gói phát sang execution. Web có thể gửi supplierName từ lựa chọn
+nhà cung cấp và ruleSetId khi có bộ chọn; bỏ trống vẫn dùng template theo loại. Không gửi các
+trường chỉ đọc buyerName/ruleSetVersion trong POST/PATCH.
+
+Đã đọc adapter signing: `normalizeSnapshot` dùng `pkg.ruleSet ?? default` và
+`buildContractPackage` dùng `snap.ruleSet ?? default`; tên có sẵn cũng được ưu tiên hơn ID.
+Vì vậy dữ liệu mới không bị khoản bù ghi đè trong mã hiện đang đọc. Các fallback còn tồn tại,
+phiên ký cũ đã lưu snapshot default không được sửa tự động. Sau khi PR này vào main, giao riêng
+việc dọn fallback/hợp đồng response ở signing và cập nhật kiểu web; không sửa các repo đó ở đây.
+Chưa khẳng định lại E2E 10/10: phiên này chỉ kiểm local, không push/PR/E2E theo yêu cầu mới nhất.
+
+### Kiểm thử
+
+`package.test.mjs` dùng Ajv 2020 + formats đối chiếu trực tiếp schema JSON có sẵn sau khi gắn
+metadata ký giả lập của test. Vì schema chung hiện cho phép extension properties, test còn đóng
+additionalProperties trên bản sao trong bộ nhớ để kiểm tương đương forbidNonWhitelisted của
+execution, và chứng minh các trường paymentTermDays/latePaymentRatePct/milestone.name bị từ chối.
+Không sửa schema chung. `rule-sets.test.mjs` phủ legacy, release template riêng, phiên bản được
+đóng băng, đổi loại, backfill idempotent, thiếu tên và cấu hình không hợp lệ. Các ca HTTP kiểm
+DTO/chọn rule/sửa nháp, JWT tên bên, giới hạn trạng thái và metadata riêng.

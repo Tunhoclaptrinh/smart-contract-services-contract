@@ -1,4 +1,4 @@
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  ValidateIf,
 } from "class-validator";
 import { VND_PATTERN } from "@sc/nest-common";
 import { ACTIONS, type Action } from "./transitions";
@@ -75,6 +76,22 @@ export class SignerDto {
 
 /** Terms that are optional both on create (the template fills them) and on edit. */
 class ContractTermsDto {
+  @Transform(({ obj, key }) => obj[key], { toClassOnly: true })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  @Matches(/^[A-Za-z][A-Za-z0-9_-]*$/)
+  ruleSetId?: string;
+
+  // Preserve JSON types: the global pipe otherwise turns numeric names into strings.
+  @Transform(({ obj, key }) => obj[key], { toClassOnly: true })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(250)
+  @Matches(/\S/)
+  supplierName?: string;
+
   @IsOptional() @IsString() @MaxLength(60) reviewerId?: string;
   @IsOptional()
   @IsIn(APPROVAL_POLICIES)
