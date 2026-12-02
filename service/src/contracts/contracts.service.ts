@@ -299,6 +299,8 @@ export class ContractsService {
             ruleSetId: ruleSet.id,
             ruleSetVersion: ruleSet.version,
             documentBody: template.documentBody ?? "",
+            // Who signs and in which order: checked when the draft is sent for review.
+            signerRoles: template.signerRoles,
           },
           workflowTemplate: workflow.id,
           milestones: cutMilestones(
@@ -736,6 +738,8 @@ export class ContractsService {
           milestones: (current.milestones ?? []) as Milestone[],
           members: (current.members ?? []) as Member[],
           signers: (current.signers ?? []) as Signer[],
+          signerRoles: (current.templateSnapshot as { signerRoles?: string })
+            ?.signerRoles,
         });
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review

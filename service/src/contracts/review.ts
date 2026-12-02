@@ -15,7 +15,16 @@ export interface ReviewDraft {
   milestones: Milestone[];
   members: Member[];
   signers: { party: "BUYER" | "SUPPLIER"; userId: string }[];
+  /**
+   * The signing order of the template the draft was made from (`templateSnapshot.signerRoles`,
+   * "SUPPLIER;FINANCE_APPROVER;CONTRACT_OWNER"); older drafts made before it was copied have none.
+   */
+  signerRoles?: string;
 }
+
+/** The party a signing role belongs to: the supplier's own role, every other one the buyer's. */
+const partyOfRole = (role: string) =>
+  role === "SUPPLIER" ? "SUPPLIER" : "BUYER";
 
 /**
  * Every reason the draft cannot go to review yet, keyed by field like a 422 of the edits. Empty
@@ -46,5 +55,23 @@ export function reviewProblems(draft: ReviewDraft): Record<string, string> {
     if (member?.party !== signer.party)
       problems[`signers.${index}.userId`] = CODES.INVALID_SIGNER;
   });
+
+  // The template fixes who signs and in which order: one signer per role, of that role's party,
+  // and of that role when the member's role is known (the template's signing order, CodeCash).
+  const roles = draft.signerRoles ? draft.signerRoles.split(";") : [];
+  if (roles.length) {
+    if (signers.length !== roles.length)
+      problems.signers = CODES.SIGNER_ORDER_MISMATCH;
+    roles.forEach((role, index) => {
+      const signer = signers[index];
+      if (!signer) return;
+      const member = members.find((row) => row.userId === signer.userId);
+      if (
+        signer.party !== partyOfRole(role) ||
+        (member?.role !== undefined && member.role !== role)
+      )
+        problems[`signers.${index}.userId`] = CODES.SIGNER_ORDER_MISMATCH;
+    });
+  }
   return problems;
 }

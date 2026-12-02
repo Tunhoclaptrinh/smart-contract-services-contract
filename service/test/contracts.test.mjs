@@ -102,6 +102,7 @@ test("a buyer drafts from a template: DRAFT, version 1, a code, the template cop
     ruleSetId: "R_GOODS_STD",
     ruleSetVersion: "1.0.0",
     documentBody: "",
+    signerRoles: "CONTRACT_OWNER;SUPPLIER",
   });
   // Terms the caller left out come from the template.
   assert.equal(data.graceDays, 5);
@@ -693,6 +694,51 @@ test("SUBMIT_REVIEW: an unready draft 422, a member without draft rights 403", a
   assert.equal((await denied.json()).code, "PERMISSION_DENIED");
   const stranger404 = await move(ready.id, stranger, "SUBMIT_REVIEW", 2);
   assert.equal(stranger404.status, 404);
+});
+
+test("the template's signing order is checked on review: count, party and role of each turn", async () => {
+  // "Supplier signs first": the buyer-first signers of readyDraft are the wrong way round.
+  const { data } = await (
+    await create({ templateId: "SUPPLIER_FIRST", signers })
+  ).json();
+  const members = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  assert.equal(members.status, 200);
+  const wrong = await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal(wrong.status, 422);
+  const errors = (await wrong.json()).errors;
+  assert.ok(
+    errors.some(
+      (e) =>
+        e.field === "signers.0.userId" && e.code === "SIGNER_ORDER_MISMATCH",
+    ),
+  );
+
+  // In the template's order it goes to review.
+  await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    signers: [...signers].reverse(),
+  });
+  const right = await move(data.id, owner, "SUBMIT_REVIEW", 3);
+  assert.equal(right.status, 200, JSON.stringify(await right.clone().json()));
+
+  // One signer for a two-role template is too few.
+  const { data: short } = await (
+    await create({ signers: [signers[0]] })
+  ).json();
+  await call("PUT", `/contracts/${short.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  const few = await move(short.id, owner, "SUBMIT_REVIEW", 2);
+  assert.equal(few.status, 422);
+  assert.ok(
+    (await few.json()).errors.some(
+      (e) => e.field === "signers" && e.code === "SIGNER_ORDER_MISMATCH",
+    ),
+  );
 });
 
 test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays cancelled", async () => {
