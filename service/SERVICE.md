@@ -36,7 +36,7 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `contracts/package.ts` | Phần của contract trong gói hợp đồng v1 (`toPackageTerms`): điều khoản, ID và tên thật hai bên, ruleSet đã ghim, mốc (tiền theo đồng, phạt của hợp đồng chép xuống từng mốc, vai duyệt theo `approvalPolicy`), thành viên tách theo nhiệm vụ; mở từ AGREED (`PACKAGE_STATES`) |
 | `contracts/errors.ts` | Mã lỗi nghiệp vụ của service (`CODES`) và lỗi 422 kèm mọi trường (`unprocessable`, dùng thẳng mã `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` từ chassis) |
 | `contracts/dto.ts` | Thân request `/contracts` (class-validator): tạo, sửa, lọc danh sách, sửa mốc, thành viên, chuyển trạng thái, bình luận |
-| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách, xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`), gói điều khoản cho signing (`packageTerms`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
+| `contracts/contracts.service.ts` | Tạo từ mẫu, danh sách qua bộ máy danh sách chung (`list`, `CONTRACT_LIST`, `yourTurn`), xem (BR-A01 `canSee`), sửa có phiên bản, sửa mốc (`updateMilestones`), thành viên (`updateMembers`), chuyển trạng thái (`transition`), bình luận (`comments`, `comment`), gói điều khoản cho signing (`packageTerms`); kiểm điều khoản bằng `draftProblems` của chassis và luật người ký |
 | `contracts/contracts.controller.ts` | `POST /contracts`, `GET /contracts`, `GET /contracts/{id}`, `PATCH /contracts/{id}`, `PUT /contracts/{id}/milestones`, `PUT /contracts/{id}/members`, `POST /contracts/{id}/transitions`, `GET /contracts/{id}/package`, `GET`, `POST /contracts/{id}/comments` |
 
 ## Sơ đồ luồng
@@ -92,7 +92,7 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 | --- | --- | --- |
 | `GET /templates` | đã đăng nhập | 401 `AUTHENTICATION_REQUIRED` |
 | `POST /contracts` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 409 `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT`, `WORKFLOW_UNAVAILABLE`; 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PENALTY_INCONSISTENT`, `INVALID_DATES`, `INVALID_SIGNER`, `SIGNERS_BOTH_SIDES`, `SIGNER_COUNT`, `INVALID_SUPPLIER` |
-| `GET /contracts` | `contracts:read`, thành viên hợp đồng | 400 tham số sai |
+| `GET /contracts` | `contracts:read`, thành viên hợp đồng; truy vấn danh sách chung (`runList`): tìm, `filters` JSON, sắp xếp, trang, `facets` đếm theo trạng thái, bên, loại, chính sách, `yourTurn` | 400 `INVALID_FILTER`, `INVALID_SORT`, `INVALID_PAGINATION` |
 | `GET /contracts/{id}` | thành viên hợp đồng | 404 `RECORD_NOT_FOUND` (BR-A01) |
 | `PATCH /contracts/{id}` | `contracts:draft-write` | 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT`; 422 như `POST` |
 | `PUT /contracts/{id}/milestones` | `contracts:digitize` (bên mua) | 400 chứng từ không thuộc danh sách; 422 `PAYMENT_SPLIT_INVALID` (BR-A03), `MILESTONE_DATES_INVALID` (BR-A04), `MILESTONE_EDIT_INVALID`; 409 `CONTRACT_LOCKED`, `VERSION_CONFLICT` |
