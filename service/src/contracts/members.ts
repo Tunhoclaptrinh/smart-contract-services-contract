@@ -15,9 +15,23 @@ export interface Member {
   eventTypes?: string[];
 }
 
+/**
+ * The roles a member may hold on a contract and the party each belongs to: the supplier's own role,
+ * every other one the buyer's (the signing and approval roles of the templates and policies).
+ */
+export const ROLE_PARTY: Record<string, Party> = {
+  CONTRACT_OWNER: "BUYER",
+  LEGAL_REVIEWER: "BUYER",
+  FINANCE_APPROVER: "BUYER",
+  SECONDARY_APPROVER: "BUYER",
+  SUPPLIER: "SUPPLIER",
+};
+
 export const MEMBER_CODES = {
   /** A person listed twice, a duty on an unknown milestone or given twice, the editor left out. */
   INVALID: "INVALID_MEMBER",
+  /** A signing or approval role of the other party (a buyer member as SUPPLIER, and back). */
+  ROLE_WRONG_SIDE: "ROLE_WRONG_SIDE",
   /** BR-A06: a milestone nobody carries out. */
   EXECUTOR_MISSING: "EXECUTOR_MISSING",
   /** BR-A06: a member submitting a document that belongs to the other party. */
@@ -67,6 +81,10 @@ export function memberProblems(
       !member.duties.every((duty) => sequences.includes(duty.sequence))
     )
       problems[`members.${index}.duties`] = MEMBER_CODES.INVALID;
+    // A known role must be of the member's party; other roles (an organisation's own) pass.
+    const side = member.role ? ROLE_PARTY[member.role] : undefined;
+    if (side && side !== member.party)
+      problems[`members.${index}.role`] = MEMBER_CODES.ROLE_WRONG_SIDE;
   });
   if (!seen.has(editorId)) problems.members = MEMBER_CODES.INVALID;
   return problems;

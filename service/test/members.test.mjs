@@ -85,6 +85,26 @@ test("the editor cannot remove themselves", () => {
   );
 });
 
+test("a member's role belongs to their party", () => {
+  assert.deepEqual(
+    memberProblems(
+      [
+        member("u-owner", "BUYER", [], { role: "CONTRACT_OWNER" }),
+        member("u-fin", "BUYER", [], { role: "FINANCE_APPROVER" }),
+        member("u-s", "SUPPLIER", [], { role: "CONTRACT_OWNER" }),
+        member("u-b", "BUYER", [], { role: "SUPPLIER" }),
+        member("u-org", "BUYER", [], { role: "ORG_ADMIN" }),
+      ],
+      sequences,
+      "u-owner",
+    ),
+    {
+      "members.2.role": "ROLE_WRONG_SIDE",
+      "members.3.role": "ROLE_WRONG_SIDE",
+    },
+  );
+});
+
 const milestones = sequences.map((sequence) => ({ sequence }));
 
 test("BR-A06: every milestone has someone carrying it out", () => {

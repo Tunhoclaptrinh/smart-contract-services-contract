@@ -5,6 +5,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): check that a member's role belongs to their party** — `PUT /contracts/{id}/members` (và gửi rà soát) trả 422 `ROLE_WRONG_SIDE` tại `members.<i>.role` khi vai trò ký, duyệt của một bên gán cho người bên kia (`SUPPLIER` cho bên mua; `CONTRACT_OWNER`, `LEGAL_REVIEWER`, `FINANCE_APPROVER`, `SECONDARY_APPROVER` cho bên bán); vai trò khác (riêng của tổ chức) vẫn qua; `ROLE_PARTY` trong `members.ts`
+
 - Thứ tự vai trò ký của mẫu được áp dụng: hợp đồng chụp `signerRoles` vào `templateSnapshot`; khi gửi rà soát, người ký phải đủ số lượt, đúng bên của từng lượt và đúng vai trò khi biết vai trò của thành viên, sai thì 422 `SIGNER_ORDER_MISMATCH`; hợp đồng tạo trước khi chụp không bị kiểm; test trong `service/test/contracts.test.mjs`.
 
 - `GET /contracts/{id}/package` trả tên tổ chức và ruleSet có ID/version thật theo template/loại;

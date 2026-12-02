@@ -225,7 +225,9 @@ paths:
         Replaces the whole member list. Members see and discuss the contract (the supplier's once it
         is sent for review, BR-A01). Every milestone needs at least one executor and a member only
         submits documents of their own party (BR-A06); nobody both executes and approves the same
-        milestone (BR-A07, separation of duties). The caller must stay a member. Duties are given
+        milestone (BR-A07, separation of duties). A member's signing or approval role is of their party
+        (`SUPPLIER` for the supplier, the others for the buyer; 422 `ROLE_WRONG_SIDE`). The caller must
+        stay a member. Duties are given
         per person; contract does not call identity, so people are not checked against it.
         Raises `version` and voids confirmations (BR-A08).
       requestBody:
@@ -705,7 +707,11 @@ components:
       properties:
         userId: { type: string, maxLength: 60 }
         party: { $ref: "#/components/schemas/Party" }
-        role: { type: string, example: CONTRACT_OWNER }
+        role:
+          type: string
+          maxLength: 60
+          example: FINANCE_APPROVER
+          description: "role on the contract, used by the template's signing order and the approval policy; CONTRACT_OWNER, LEGAL_REVIEWER, FINANCE_APPROVER, SECONDARY_APPROVER are the buyer's, SUPPLIER the supplier's"
         duties:
           type: array
           maxItems: 16
