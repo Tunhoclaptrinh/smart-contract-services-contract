@@ -288,7 +288,8 @@ paths:
       description: >
         Replaces the whole member list. Members see and discuss the contract (the supplier's once it
         is sent for review, BR-A01). Every milestone needs at least one executor and a member only
-        submits documents of their own party (BR-A06); nobody both executes and approves the same
+        submits documents of their own party, and each party with documents on a milestone has
+        someone carrying it out (BR-A06, 422 `EXECUTOR_WRONG_SIDE` at `milestones.<i>`); nobody both executes and approves the same
         milestone (BR-A07, separation of duties). A member's signing or approval role is of their party
         (`SUPPLIER` for the supplier, the others for the buyer; 422 `ROLE_WRONG_SIDE`). The caller must
         stay a member. Duties are given

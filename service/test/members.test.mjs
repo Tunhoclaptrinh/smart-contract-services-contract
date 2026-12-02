@@ -122,6 +122,54 @@ test("BR-A06: every milestone has someone carrying it out", () => {
   assert.deepEqual(problems, { "milestones.2": "EXECUTOR_MISSING" });
 });
 
+test("BR-A06: each party with documents on a milestone has someone carrying it out", () => {
+  const goods = [
+    { sequence: 1, eventTypes: ["CONTRACT_SIGNED"] },
+    { sequence: 2, eventTypes: ["DELIVERY", "INVOICE"] },
+    { sequence: 3, eventTypes: [] },
+    { sequence: 4, eventTypes: ["UAT_PASSED", "INVOICE"] },
+  ];
+  // The buyer alone on the delivery: nobody may submit its delivery note.
+  assert.deepEqual(
+    executorProblems(
+      [
+        member("u-owner", "BUYER", [
+          [1, "EXECUTOR"],
+          [2, "EXECUTOR"],
+          [3, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+      ],
+      goods,
+    ),
+    // MS4 needs the supplier too, for its invoice.
+    {
+      "milestones.1": "EXECUTOR_WRONG_SIDE",
+      "milestones.3": "EXECUTOR_WRONG_SIDE",
+    },
+  );
+  // The supplier carries it out, the buyer alongside as well (the E2E team): fine; the milestone
+  // without documents goes to either party.
+  assert.deepEqual(
+    executorProblems(
+      [
+        member("u-owner", "BUYER", [
+          [1, "EXECUTOR"],
+          [2, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+        member("u-supplier", "SUPPLIER", [
+          [2, "EXECUTOR"],
+          [3, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+      ],
+      goods,
+    ),
+    {},
+  );
+});
+
 test("BR-A06: a member only submits documents of their own party", () => {
   const all = [
     [1, "EXECUTOR"],

@@ -34,6 +34,8 @@ export const MEMBER_CODES = {
   ROLE_WRONG_SIDE: "ROLE_WRONG_SIDE",
   /** BR-A06: a milestone nobody carries out. */
   EXECUTOR_MISSING: "EXECUTOR_MISSING",
+  /** BR-A06: a milestone with documents of a party nobody of that party carries out. */
+  EXECUTOR_WRONG_SIDE: "EXECUTOR_WRONG_SIDE",
   /** BR-A06: a member submitting a document that belongs to the other party. */
   EVENT_WRONG_SIDE: "EVENT_WRONG_SIDE",
   /** BR-A07: the same person carrying out and approving one milestone. */
@@ -92,11 +94,14 @@ export function memberProblems(
 
 /**
  * BR-A06: every document type belongs to exactly one party, so a member only submits documents of
- * their own party (`EVENT_SIDE`); and every milestone has at least one person carrying it out.
+ * their own party (`EVENT_SIDE`); every milestone has at least one person carrying it out, and
+ * each party with documents on it has someone carrying it out (a delivery is the supplier's work,
+ * as CodeCash's `AUTHORITY` holds; a UAT with an invoice needs both): else nobody may submit part of
+ * the milestone's evidence and it stays stuck. A milestone without documents goes to either party.
  */
 export function executorProblems(
   members: Member[],
-  milestones: { sequence: number }[],
+  milestones: { sequence: number; eventTypes?: string[] }[],
 ): Record<string, string> {
   const problems: Record<string, string> = {};
   members.forEach((member, index) => {
@@ -114,8 +119,24 @@ export function executorProblems(
           duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
       ),
     );
-    if (!carried)
+    if (!carried) {
       problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_MISSING;
+      return;
+    }
+    const sides = new Set(
+      (milestone.eventTypes ?? []).map((type) => EVENT_SIDE[type]),
+    );
+    const carriedBy = (party: Party) =>
+      members.some(
+        (member) =>
+          member.party === party &&
+          member.duties.some(
+            (duty) =>
+              duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
+          ),
+      );
+    if ([...sides].some((side) => !carriedBy(side)))
+      problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_WRONG_SIDE;
   });
   return problems;
 }
