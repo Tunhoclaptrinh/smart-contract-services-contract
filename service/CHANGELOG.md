@@ -5,6 +5,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- `GET /contracts` dùng bộ máy danh sách chung của chassis (`runList`, như danh sách CodeCash): `filters` JSON theo bên mua, bên bán, loại, chính sách, trạng thái, `yourTurn`; sắp xếp theo mã, bên, giá trị, ngày; `facets` đếm cho ô thống kê, tab và bộ lọc; mỗi dòng thêm `buyerName`, `supplierName`, `approvalPolicy`, `yourTurn`; `status`, `pageSize` giữ cho người gọi cũ; test trong `service/test/contracts.test.mjs`.
+
 - `GET /contracts/{id}/package` trả tên tổ chức và ruleSet có ID/version thật theo template/loại;
   ghim release trên hợp đồng mới, suy ra từ snapshot/template cho hợp đồng cũ. Bổ sung metadata
   còn thiếu cho seed cũ, giữ release đã được cấu hình và từ chối lựa chọn khác loại.
