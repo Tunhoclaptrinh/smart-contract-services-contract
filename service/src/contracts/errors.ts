@@ -27,6 +27,8 @@ export const CODES = {
   CONFIRMATION_RESET: "CONFIRMATION_RESET",
   /** The package of terms asked for before both parties agreed. */
   NOT_AGREED: "CONTRACT_NOT_AGREED",
+  /** POST /templates with a code another template already has. */
+  TEMPLATE_CODE_TAKEN: "TEMPLATE_CODE_TAKEN",
   RULE_SET_UNAVAILABLE: "RULE_SET_UNAVAILABLE",
   PARTY_NAME_UNAVAILABLE: "PARTY_NAME_UNAVAILABLE",
 } as const;
