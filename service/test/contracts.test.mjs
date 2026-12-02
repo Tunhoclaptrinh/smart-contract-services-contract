@@ -308,6 +308,47 @@ test("the list filters by status and text and pages", async () => {
   assert.equal(bad.status, 400);
 });
 
+test("the list takes the shared query: filters, facets, sort and whose turn", async () => {
+  await create({
+    title: "Dịch vụ vận hành",
+    type: "SERVICES",
+    valueVnd: "900000000",
+  });
+  const list = async (query) =>
+    (await (await call("GET", `/contracts?${query}`, owner)).json()).data;
+  const filters = encodeURIComponent(JSON.stringify({ type: ["SERVICES"] }));
+  const services = await list(`filters=${filters}&limit=50`);
+  assert.ok(services.items.length >= 1);
+  assert.ok(services.items.every((i) => i.type === "SERVICES"));
+  // Facets count the caller's contracts for the tiles and the filter options.
+  const status = Object.fromEntries(
+    services.facets.status.map((f) => [f.value, f.count]),
+  );
+  assert.ok(status.DRAFT >= 1);
+  assert.ok(services.facets.type.some((f) => f.value === "MAINTENANCE"));
+  // An open draft of a buyer drafter is their turn.
+  const turn = await list(
+    `filters=${encodeURIComponent(JSON.stringify({ yourTurn: [true] }))}`,
+  );
+  assert.ok(
+    turn.items.every((i) => i.yourTurn === true && i.state === "DRAFT"),
+  );
+  // Whole VND sorts as numbers: 900 000 000 before 1 234 570 000.
+  const cheap = await list("sortBy=valueVnd&sortOrder=asc&limit=1");
+  assert.equal(cheap.items[0].valueVnd, "900000000");
+  assert.equal(cheap.pageSize, 1, "pageSize repeats limit for older callers");
+
+  const unknown = await call(
+    "GET",
+    `/contracts?filters=${encodeURIComponent(JSON.stringify({ secret: ["x"] }))}`,
+    owner,
+  );
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json()).code, "INVALID_FILTER");
+  const broken = await call("GET", "/contracts?filters=%7Bnope", owner);
+  assert.equal(broken.status, 400);
+});
+
 test("the generic /resources CRUD cannot edit or delete a draft (managed origin)", async () => {
   const { data } = await (await create()).json();
   const edit = await call(

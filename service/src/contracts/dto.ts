@@ -139,9 +139,24 @@ export class UpdateContractDto extends ContractTermsDto {
   @IsOptional() @IsString() @Matches(ISO_DATE) endDate?: string;
 }
 
+/** Fields GET /contracts sorts by (`CONTRACT_LIST` in contracts.service.ts). */
+export const CONTRACT_SORTS = [
+  "contract",
+  "buyer",
+  "supplier",
+  "valueVnd",
+  "startDate",
+  "updatedAt",
+] as const;
+
+/**
+ * GET /contracts: the shared list query of the chassis (`runList`, as the CodeCash list): page,
+ * search, `filters` as JSON (`{"type":["SERVICES"]}`), sort. `status` and `pageSize` stay for
+ * the callers written before.
+ */
 export class ListContractsDto {
   @IsOptional() @IsIn(CONTRACT_STATES) status?: string;
-  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @IsString() @MaxLength(200) search?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional()
   @Type(() => Number)
@@ -149,6 +164,15 @@ export class ListContractsDto {
   @Min(1)
   @Max(100)
   pageSize?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+  @IsOptional() @IsString() @MaxLength(4000) filters?: string;
+  @IsOptional() @IsIn(CONTRACT_SORTS) sortBy?: (typeof CONTRACT_SORTS)[number];
+  @IsOptional() @IsIn(["asc", "desc"]) sortOrder?: "asc" | "desc";
 }
 
 export class MilestoneDutyDto {

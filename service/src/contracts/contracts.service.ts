@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -7,9 +8,12 @@ import {
 } from "@nestjs/common";
 import {
   BaseService,
+  ListQueryError,
   can,
   draftProblems,
   enqueue,
+  runList,
+  type ListSpec,
   OUTBOX,
   Repository,
   type Actor,
@@ -106,6 +110,95 @@ function organizationName(actor: Actor): string | undefined {
   const name = actor.roleChipOrganization?.trim();
   return name && name !== actor.organizationId ? name : undefined;
 }
+
+/**
+ * Whether the next step of a contract is the caller's (the list's "your turn"): the buyer's
+ * drafters edit an open draft; in review, a member whose party has not confirmed the version
+ * shown; while signing, a signer.
+ */
+function yourTurn(actor: Actor, row: RecordEntity): boolean {
+  const party = partyOf(actor, row);
+  if (!party) return false;
+  switch (row.state) {
+    case "DRAFT":
+    case "CHANGES_REQUESTED":
+      return party === "BUYER" && can(actor.role, "contracts:draft-write");
+    case "IN_REVIEW":
+      return !((row.confirmations ?? []) as Confirmation[]).some(
+        (item) => item.party === party && item.contractVersion === row.version,
+      );
+    case "AGREED":
+    case "SIGNING":
+      return ((row.signers ?? []) as Signer[]).some(
+        (signer) => signer.userId === actor.id,
+      );
+    default:
+      return false;
+  }
+}
+
+/** A row of GET /contracts: the summary, the names stored with it and the caller's turn. */
+export interface ListRow {
+  id: string;
+  code: unknown;
+  title: unknown;
+  state: unknown;
+  type: unknown;
+  organizationId: unknown;
+  supplierId: unknown;
+  valueVnd: unknown;
+  startDate: unknown;
+  endDate: unknown;
+  version: number;
+  updatedAt: unknown;
+  buyerName: string | null;
+  supplierName: string | null;
+  approvalPolicy: unknown;
+  yourTurn: boolean;
+}
+
+/** The fields of GET /contracts for the shared list engine. */
+const CONTRACT_LIST: ListSpec<ListRow> = {
+  fields: {
+    contract: { value: (r) => String(r.code), filter: "contains", sort: true },
+    buyer: {
+      value: (r) => r.buyerName ?? String(r.organizationId),
+      filter: "eq",
+      sort: true,
+      facet: true,
+    },
+    supplier: {
+      value: (r) => r.supplierName ?? String(r.supplierId),
+      filter: "eq",
+      sort: true,
+      facet: true,
+    },
+    type: { value: (r) => String(r.type), filter: "eq", facet: true },
+    policy: {
+      value: (r) => String(r.approvalPolicy),
+      filter: "eq",
+      facet: true,
+    },
+    status: { value: (r) => String(r.state), filter: "eq", facet: true },
+    yourTurn: { value: (r) => r.yourTurn, filter: "eq", facet: true },
+    valueVnd: {
+      // Whole VND as text: padded so "900000000" sorts before "1000000000".
+      value: (r) => String(r.valueVnd ?? "").padStart(16, "0"),
+      sort: true,
+    },
+    startDate: { value: (r) => String(r.startDate), sort: true },
+    updatedAt: { value: (r) => String(r.updatedAt), sort: true },
+  },
+  search: (r) => [
+    String(r.code),
+    String(r.title),
+    r.buyerName,
+    r.supplierName,
+    String(r.organizationId),
+    String(r.supplierId),
+  ],
+  defaultSort: { by: "updatedAt", order: "desc" },
+};
 
 /**
  * Signers of a draft: at most four, both parties when there is more than one, each person once. A
@@ -342,27 +435,54 @@ export class ContractsService {
   }
 
   /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
+  /**
+   * GET /contracts: the contracts the caller sees (BR-A01) through the shared list engine
+   * (`runList`, as the CodeCash list): search, filters, sort, page, and the facets that count
+   * the states, companies and types for the list's tiles, tabs and filters.
+   */
   async list(actor: Actor, query: ListContractsDto) {
-    const page = query.page ?? 1;
-    const pageSize = query.pageSize ?? 20;
-    const search = query.search?.trim().toLowerCase();
+    let filters: Record<string, (string | number | boolean)[]> = {};
+    if (query.filters) {
+      try {
+        filters = JSON.parse(query.filters) as typeof filters;
+      } catch {
+        throw new BadRequestException("INVALID_FILTER");
+      }
+    }
+    if (query.status) filters = { ...filters, status: [query.status] };
     const rows = (await this.drafts())
       .filter((row) => canSee(actor, row))
-      .filter((row) => !query.status || row.state === query.status)
-      .filter(
-        (row) =>
-          !search ||
-          String(row.title).toLowerCase().includes(search) ||
-          String(row.code).toLowerCase().includes(search),
-      )
-      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      .map((row) => this.listRow(actor, row));
+    try {
+      const page = runList(
+        rows,
+        {
+          page: query.page ?? 1,
+          limit: query.limit ?? query.pageSize ?? 20,
+          search: query.search?.trim() ?? "",
+          filters,
+          sortBy: query.sortBy,
+          sortOrder: query.sortOrder,
+        },
+        CONTRACT_LIST,
+      );
+      // `pageSize` repeats `limit` for the callers written before the shared query.
+      return { ...page, pageSize: page.limit };
+    } catch (error) {
+      if (error instanceof ListQueryError)
+        throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
+
+  /** One list row: the summary, the stored names and whose turn it is. */
+  private listRow(actor: Actor, row: RecordEntity): ListRow {
     return {
-      items: rows
-        .slice((page - 1) * pageSize, page * pageSize)
-        .map((row) => this.summary(row)),
-      total: rows.length,
-      page,
-      pageSize,
+      ...this.summary(row),
+      buyerName: (row.buyerName as string | undefined) ?? null,
+      supplierName: (row.supplierName as string | undefined) ?? null,
+      approvalPolicy: row.approvalPolicy,
+      yourTurn: yourTurn(actor, row),
     };
   }
 
