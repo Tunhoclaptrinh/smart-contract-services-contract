@@ -5,6 +5,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Thứ tự vai trò ký của mẫu được áp dụng: hợp đồng chụp `signerRoles` vào `templateSnapshot`; khi gửi rà soát, người ký phải đủ số lượt, đúng bên của từng lượt và đúng vai trò khi biết vai trò của thành viên, sai thì 422 `SIGNER_ORDER_MISMATCH`; hợp đồng tạo trước khi chụp không bị kiểm; test trong `service/test/contracts.test.mjs`.
+
 - `GET /contracts/{id}/package` trả tên tổ chức và ruleSet có ID/version thật theo template/loại;
   ghim release trên hợp đồng mới, suy ra từ snapshot/template cho hợp đồng cũ. Bổ sung metadata
   còn thiếu cho seed cũ, giữ release đã được cấu hình và từ chối lựa chọn khác loại.
