@@ -1,0 +1,212 @@
+// POST and PATCH /templates over HTTP (template administration, CodeCash admin-contract-templates).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { signActorToken } from "../../packages/nest-common/dist/index.js";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const dataDir = mkdtempSync(join(tmpdir(), "contract-template-admin-"));
+const port = 3600 + Math.floor(Math.random() * 300);
+const base = `http://127.0.0.1:${port}/api/v1`;
+let child;
+
+/** Starts the service on the shared throwaway storage and waits for /health. */
+async function start() {
+  child = spawn(process.execPath, ["service/dist/main.js"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      STORAGE_DRIVER: "file",
+      DATA_DIR: dataDir,
+      API_PORT: String(port),
+      NODE_ENV: "development",
+    },
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 80; i++) {
+    const ok = await fetch(`${base}/health`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) return;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error("contract did not start");
+}
+async function stop() {
+  if (!child) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  child.kill();
+  await exited;
+  child = undefined;
+}
+before(start);
+after(async () => {
+  await stop();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+const actor = (id, role, organizationId = "OPS") =>
+  signActorToken({
+    id,
+    email: `${id}@example.test`,
+    displayName: id,
+    role,
+    organizationId,
+    roleChipOrganization: organizationId,
+    partyId: null,
+    title: "",
+    permissions: [],
+  });
+const admin = actor("u-admin", "SYSTEM_ADMIN");
+const owner = actor("u-owner", "CONTRACT_OWNER", "B010");
+const call = (method, path, token, body) =>
+  fetch(`${base}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body && { "content-type": "application/json" }),
+    },
+    body: body && JSON.stringify(body),
+  });
+const template = (overrides = {}) => ({
+  code: "SERVICE_DUAL",
+  name: "Dịch vụ, hai cấp duyệt",
+  contractType: "SERVICES",
+  approvalPolicy: "DUAL_APPROVAL",
+  valueVnd: "500000000",
+  graceDays: 3,
+  penaltyRatePct: "0.2",
+  maxPenaltyPct: "6",
+  signerRoles: "SUPPLIER;CONTRACT_OWNER",
+  ...overrides,
+});
+
+test("the administrator adds a template; drafters see it and its type's rule set is pinned", async () => {
+  const res = await call("POST", "/templates", admin, template());
+  assert.equal(res.status, 201, JSON.stringify(await res.clone().json()));
+  const { data } = await res.json();
+  assert.equal(data.id, "SERVICE_DUAL");
+  assert.equal(data.version, 1);
+  assert.equal(data.origin, "APP");
+  assert.equal(data.ruleSetId, "R_SERVICE_STD");
+  assert.equal(data.ruleSetVersion, "1.0.0");
+  assert.equal(
+    data.penaltyRatePct,
+    "0.20",
+    "percents stored with two decimals",
+  );
+  assert.equal(data.maxPenaltyPct, "6.00");
+
+  const list = (await (await call("GET", "/templates", owner)).json()).data;
+  assert.ok(list.contractTemplates.some((t) => t.id === "SERVICE_DUAL"));
+});
+
+test("a code already used is 409; a cap over the legal 8% is 422 (BR-A05)", async () => {
+  const again = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "BUYER_FIRST" }),
+  );
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).code, "TEMPLATE_CODE_TAKEN");
+
+  const cap = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "OVER_CAP", maxPenaltyPct: "9" }),
+  );
+  assert.equal(cap.status, 422);
+  assert.equal((await cap.json()).code, "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT");
+});
+
+test("malformed bodies are 400: whole VND, signer roles, unknown fields", async () => {
+  for (const body of [
+    template({ code: "BAD_1", valueVnd: "1000.5" }),
+    template({ code: "BAD_2", signerRoles: "CONTRACT_OWNER;AUDITOR" }),
+    { ...template({ code: "BAD_3" }), valueMillion: "1000" },
+  ]) {
+    const res = await call("POST", "/templates", admin, body);
+    assert.equal(res.status, 400, body.code);
+  }
+});
+
+test("a rule set of another type is 422 INVALID_OPTION", async () => {
+  const res = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "WRONG_RULES", ruleSetId: "R_GOODS_STD" }),
+  );
+  assert.equal(res.status, 422);
+  assert.deepEqual((await res.json()).errors, [
+    { field: "ruleSetId", code: "INVALID_OPTION" },
+  ]);
+});
+
+test("PATCH edits at the version read; a retired template leaves the drafters' list", async () => {
+  const stale = await call("PATCH", "/templates/SINGLE_SIGNER", admin, {
+    version: 9,
+    name: "Cũ",
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+
+  const res = await call("PATCH", "/templates/SINGLE_SIGNER", admin, {
+    version: 1,
+    signerRoles: "CONTRACT_OWNER;FINANCE_APPROVER",
+    active: false,
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const { data } = await res.json();
+  assert.equal(data.version, 2);
+  assert.equal(data.signerRoles, "CONTRACT_OWNER;FINANCE_APPROVER");
+
+  const drafters = (await (await call("GET", "/templates", owner)).json()).data;
+  assert.ok(!drafters.contractTemplates.some((t) => t.id === "SINGLE_SIGNER"));
+  const all = (
+    await (await call("GET", "/templates?includeInactive=true", admin)).json()
+  ).data;
+  assert.equal(
+    all.contractTemplates.find((t) => t.id === "SINGLE_SIGNER").active,
+    false,
+  );
+});
+
+test("a new type moves the template to that type's rule set; an unknown template is 404", async () => {
+  const res = await call("PATCH", "/templates/THREE_PARTY", admin, {
+    version: 1,
+    contractType: "MAINTENANCE",
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.ruleSetId, "R_MAINTENANCE_STD");
+
+  const missing = await call("PATCH", "/templates/NOPE", admin, { version: 1 });
+  assert.equal(missing.status, 404);
+});
+
+test("only the administrator writes templates or lists the retired ones", async () => {
+  assert.equal(
+    (await call("POST", "/templates", owner, template({ code: "MINE" })))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await call("PATCH", "/templates/BUYER_FIRST", owner, {
+        version: 1,
+        name: "x",
+      })
+    ).status,
+    403,
+  );
+  const hidden = await call("GET", "/templates?includeInactive=true", owner);
+  assert.equal(hidden.status, 403);
+  assert.equal((await hidden.json()).code, "PERMISSION_DENIED");
+});
