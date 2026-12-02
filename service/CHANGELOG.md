@@ -5,6 +5,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Quản trị mẫu hợp đồng (CodeCash `admin-contract-templates`): `POST /templates`, `PATCH /templates/{id}` cho quản trị hệ thống (`contract-templates:create`, `:update`), `GET /templates?includeInactive=true`; tiền theo đồng, phần trăm hai chữ số thập phân, trần phạt theo hồ sơ pháp lý (BR-A05), bộ luật chỉ trong cùng loại và ghim phiên bản, sửa theo phiên bản (409), ngừng mẫu bằng `active: false`; mã lỗi `TEMPLATE_CODE_TAKEN`; test `service/test/templates-admin.test.mjs`.
+
 - `GET /contracts/{id}/package` trả tên tổ chức và ruleSet có ID/version thật theo template/loại;
   ghim release trên hợp đồng mới, suy ra từ snapshot/template cho hợp đồng cũ. Bổ sung metadata
   còn thiếu cho seed cũ, giữ release đã được cấu hình và từ chối lựa chọn khác loại.
