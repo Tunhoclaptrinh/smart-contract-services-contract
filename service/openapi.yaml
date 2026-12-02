@@ -91,14 +91,44 @@ paths:
       summary: Contracts the caller is a member of
       description: >
         Only contracts the caller is a member of; a supplier sees a contract once it has been sent
-        for review (BR-A01).
+        for review (BR-A01). The shared list query of the chassis (`runList`, as the CodeCash list):
+        `filters` is JSON, a field to the values accepted (`{"type":["SERVICES"],"yourTurn":[true]}`;
+        fields contract, buyer, supplier, type, policy, status, yourTurn); `facets` counts the
+        caller's contracts per value of buyer, supplier, type, policy, status and yourTurn. `status`
+        and `pageSize` stay for older callers.
       parameters:
         - {
             name: status,
             in: query,
             schema: { $ref: "#/components/schemas/ContractState" },
           }
-        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 20 },
+          }
+        - {
+            name: filters,
+            in: query,
+            description: "JSON object, field → values",
+            schema: { type: string, maxLength: 4000 },
+          }
+        - {
+            name: sortBy,
+            in: query,
+            schema:
+              {
+                enum:
+                  [contract, buyer, supplier, valueVnd, startDate, updatedAt],
+                default: updatedAt,
+              },
+          }
+        - {
+            name: sortOrder,
+            in: query,
+            schema: { enum: [asc, desc], default: desc },
+          }
         - {
             name: page,
             in: query,
@@ -124,11 +154,45 @@ paths:
                           items:
                             type: array
                             items:
-                              { $ref: "#/components/schemas/ContractSummary" }
+                              allOf:
+                                - $ref: "#/components/schemas/ContractSummary"
+                                - type: object
+                                  properties:
+                                    buyerName: { type: [string, "null"] }
+                                    supplierName: { type: [string, "null"] }
+                                    approvalPolicy:
+                                      {
+                                        $ref: "#/components/schemas/ApprovalPolicy",
+                                      }
+                                    yourTurn:
+                                      {
+                                        type: boolean,
+                                        description: "the next step is the caller's: drafting (buyer drafters), confirming the version shown (in review), signing (a signer)",
+                                      }
                           total: { type: integer }
                           page: { type: integer }
-                          pageSize: { type: integer }
-        "400": { $ref: "#/components/responses/Invalid" }
+                          limit: { type: integer }
+                          pageSize: { type: integer, description: "= limit" }
+                          totalPages: { type: integer }
+                          scopeTotal:
+                            {
+                              type: integer,
+                              description: "contracts the caller sees, before search and filters",
+                            }
+                          facets:
+                            type: object
+                            additionalProperties:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  value: {}
+                                  count: { type: integer }
+        "400":
+          {
+            $ref: "#/components/responses/Invalid",
+            description: "INVALID_FILTER, INVALID_SORT, INVALID_PAGINATION or a malformed field",
+          }
         "401": { $ref: "#/components/responses/Problem" }
   /contracts/{id}:
     parameters:
