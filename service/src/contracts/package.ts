@@ -14,7 +14,8 @@ export const PACKAGE_STATES = new Set(["AGREED", "SIGNING", "ACTIVE"]);
  * Who approves a milestone needing the contract's approval, by the approval policy (agreed 28/11):
  * an automatic policy approves by its conditions, so nobody.
  */
-const APPROVAL_ROLES: Record<string, string[]> = {
+/** The roles that approve a milestone under each approval policy (decision, execution read them). */
+export const APPROVAL_ROLES: Record<string, string[]> = {
   AUTO_IF_ALL_CONDITIONS: [],
   SINGLE_BUYER_APPROVAL: ["CONTRACT_OWNER"],
   DUAL_APPROVAL: ["CONTRACT_OWNER", "SECONDARY_APPROVER"],

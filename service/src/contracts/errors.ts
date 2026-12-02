@@ -29,6 +29,8 @@ export const CODES = {
   NOT_AGREED: "CONTRACT_NOT_AGREED",
   /** The signers differ from the template's signing order (count, party or role of a turn). */
   SIGNER_ORDER_MISMATCH: "SIGNER_ORDER_MISMATCH",
+  /** No buyer member holds a role the approval policy needs to approve the milestones. */
+  APPROVAL_ROLE_MISSING: "APPROVAL_ROLE_MISSING",
   RULE_SET_UNAVAILABLE: "RULE_SET_UNAVAILABLE",
   PARTY_NAME_UNAVAILABLE: "PARTY_NAME_UNAVAILABLE",
 } as const;

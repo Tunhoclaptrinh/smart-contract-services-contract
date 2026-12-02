@@ -860,6 +860,7 @@ export class ContractsService {
           signers: (current.signers ?? []) as Signer[],
           signerRoles: (current.templateSnapshot as { signerRoles?: string })
             ?.signerRoles,
+          approvalPolicy: String(current.approvalPolicy),
         });
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review

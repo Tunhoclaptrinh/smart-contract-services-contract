@@ -1,11 +1,13 @@
 /**
  * Whether a draft may be sent for review (SUBMIT_REVIEW, PHAN_TICH_THIET_KE.md §5.1). A draft may
  * be saved half done; sending it checks everything the other party will be asked to agree on:
- * the milestones (BR-A03, BR-A04), the duties (BR-A06, BR-A07) and the signers.
+ * the milestones (BR-A03, BR-A04), the duties (BR-A06, BR-A07), the signers and the people who
+ * approve the milestones under the approval policy.
  */
 import { CODES } from "./errors";
 import { executorProblems, sodProblems, type Member } from "./members";
 import { milestoneProblems, type Milestone } from "./milestones";
+import { APPROVAL_ROLES } from "./package";
 
 const MAX_SIGNERS = 4;
 
@@ -20,6 +22,8 @@ export interface ReviewDraft {
    * "SUPPLIER;FINANCE_APPROVER;CONTRACT_OWNER"); older drafts made before it was copied have none.
    */
   signerRoles?: string;
+  /** The approval policy (`SINGLE_BUYER_APPROVAL`…): the roles that approve each milestone. */
+  approvalPolicy?: string;
 }
 
 /** The party a signing role belongs to: the supplier's own role, every other one the buyer's. */
@@ -73,5 +77,15 @@ export function reviewProblems(draft: ReviewDraft): Record<string, string> {
         problems[`signers.${index}.userId`] = CODES.SIGNER_ORDER_MISMATCH;
     });
   }
+  // Execution waits on each role of the policy to approve a milestone (`approvalRoles` of the
+  // package); a role nobody on the buyer's side holds would leave the milestones stuck.
+  const needed = milestones.some((m) => m.approval !== "NONE")
+    ? (APPROVAL_ROLES[draft.approvalPolicy ?? ""] ?? [])
+    : [];
+  const missing = needed.filter(
+    (role) =>
+      !members.some((row) => row.party === "BUYER" && row.role === role),
+  );
+  if (missing.length) problems.members = CODES.APPROVAL_ROLE_MISSING;
   return problems;
 }

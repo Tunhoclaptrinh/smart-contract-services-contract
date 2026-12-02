@@ -997,6 +997,38 @@ const outboxOf = (contractId) =>
     .map((row) => row.event)
     .filter((event) => event.subject.id === contractId);
 
+test("SUBMIT_REVIEW: the approval policy's roles must be held by buyer members", async () => {
+  const { data } = await (await create({ signers })).json();
+  const policy = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    approvalPolicy: "FINANCE_PLUS_OWNER",
+  });
+  assert.equal(policy.status, 200, JSON.stringify(await policy.clone().json()));
+  const saved = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 2,
+    members: team(),
+  });
+  assert.equal(saved.status, 200);
+  const missing = await move(data.id, owner, "SUBMIT_REVIEW", 3);
+  assert.equal(missing.status, 422);
+  const body = await missing.json();
+  assert.ok(
+    body.errors.some(
+      (e) => e.field === "members" && e.code === "APPROVAL_ROLE_MISSING",
+    ),
+    JSON.stringify(body),
+  );
+
+  const withFinance = team();
+  withFinance[1].role = "FINANCE_APPROVER";
+  await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 3,
+    members: withFinance,
+  });
+  const sent = await move(data.id, owner, "SUBMIT_REVIEW", 4);
+  assert.equal(sent.status, 200, JSON.stringify(await sent.clone().json()));
+});
+
 test("SUBMIT_REVIEW writes contract.review_requested to the outbox", async () => {
   const data = await readyDraft();
   assert.deepEqual(outboxOf(data.id), [], "a draft publishes nothing");
