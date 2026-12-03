@@ -85,6 +85,26 @@ test("the editor cannot remove themselves", () => {
   );
 });
 
+test("a member's role belongs to their party", () => {
+  assert.deepEqual(
+    memberProblems(
+      [
+        member("u-owner", "BUYER", [], { role: "CONTRACT_OWNER" }),
+        member("u-fin", "BUYER", [], { role: "FINANCE_APPROVER" }),
+        member("u-s", "SUPPLIER", [], { role: "CONTRACT_OWNER" }),
+        member("u-b", "BUYER", [], { role: "SUPPLIER" }),
+        member("u-org", "BUYER", [], { role: "ORG_ADMIN" }),
+      ],
+      sequences,
+      "u-owner",
+    ),
+    {
+      "members.2.role": "ROLE_WRONG_SIDE",
+      "members.3.role": "ROLE_WRONG_SIDE",
+    },
+  );
+});
+
 const milestones = sequences.map((sequence) => ({ sequence }));
 
 test("BR-A06: every milestone has someone carrying it out", () => {
@@ -100,6 +120,54 @@ test("BR-A06: every milestone has someone carrying it out", () => {
   );
   // Milestone 3 only has an approver.
   assert.deepEqual(problems, { "milestones.2": "EXECUTOR_MISSING" });
+});
+
+test("BR-A06: each party with documents on a milestone has someone carrying it out", () => {
+  const goods = [
+    { sequence: 1, eventTypes: ["CONTRACT_SIGNED"] },
+    { sequence: 2, eventTypes: ["DELIVERY", "INVOICE"] },
+    { sequence: 3, eventTypes: [] },
+    { sequence: 4, eventTypes: ["UAT_PASSED", "INVOICE"] },
+  ];
+  // The buyer alone on the delivery: nobody may submit its delivery note.
+  assert.deepEqual(
+    executorProblems(
+      [
+        member("u-owner", "BUYER", [
+          [1, "EXECUTOR"],
+          [2, "EXECUTOR"],
+          [3, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+      ],
+      goods,
+    ),
+    // MS4 needs the supplier too, for its invoice.
+    {
+      "milestones.1": "EXECUTOR_WRONG_SIDE",
+      "milestones.3": "EXECUTOR_WRONG_SIDE",
+    },
+  );
+  // The supplier carries it out, the buyer alongside as well (the E2E team): fine; the milestone
+  // without documents goes to either party.
+  assert.deepEqual(
+    executorProblems(
+      [
+        member("u-owner", "BUYER", [
+          [1, "EXECUTOR"],
+          [2, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+        member("u-supplier", "SUPPLIER", [
+          [2, "EXECUTOR"],
+          [3, "EXECUTOR"],
+          [4, "EXECUTOR"],
+        ]),
+      ],
+      goods,
+    ),
+    {},
+  );
 });
 
 test("BR-A06: a member only submits documents of their own party", () => {

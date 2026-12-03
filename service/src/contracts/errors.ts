@@ -27,6 +27,10 @@ export const CODES = {
   CONFIRMATION_RESET: "CONFIRMATION_RESET",
   /** The package of terms asked for before both parties agreed. */
   NOT_AGREED: "CONTRACT_NOT_AGREED",
+  /** The signers differ from the template's signing order (count, party or role of a turn). */
+  SIGNER_ORDER_MISMATCH: "SIGNER_ORDER_MISMATCH",
+  /** No buyer member holds a role the approval policy needs to approve the milestones. */
+  APPROVAL_ROLE_MISSING: "APPROVAL_ROLE_MISSING",
   /** POST /templates with a code another template already has. */
   TEMPLATE_CODE_TAKEN: "TEMPLATE_CODE_TAKEN",
   RULE_SET_UNAVAILABLE: "RULE_SET_UNAVAILABLE",

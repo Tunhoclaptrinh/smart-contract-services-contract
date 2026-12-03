@@ -357,8 +357,11 @@ paths:
       description: >
         Replaces the whole member list. Members see and discuss the contract (the supplier's once it
         is sent for review, BR-A01). Every milestone needs at least one executor and a member only
-        submits documents of their own party (BR-A06); nobody both executes and approves the same
-        milestone (BR-A07, separation of duties). The caller must stay a member. Duties are given
+        submits documents of their own party, and each party with documents on a milestone has
+        someone carrying it out (BR-A06, 422 `EXECUTOR_WRONG_SIDE` at `milestones.<i>`); nobody both executes and approves the same
+        milestone (BR-A07, separation of duties). A member's signing or approval role is of their party
+        (`SUPPLIER` for the supplier, the others for the buyer; 422 `ROLE_WRONG_SIDE`). The caller must
+        stay a member. Duties are given
         per person; contract does not call identity, so people are not checked against it.
         Raises `version` and voids confirmations (BR-A08).
       requestBody:
@@ -445,7 +448,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), REASON_REQUIRED",
+            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
           }
   /contracts/{id}/package:
     parameters:
@@ -884,7 +887,11 @@ components:
       properties:
         userId: { type: string, maxLength: 60 }
         party: { $ref: "#/components/schemas/Party" }
-        role: { type: string, example: CONTRACT_OWNER }
+        role:
+          type: string
+          maxLength: 60
+          example: FINANCE_APPROVER
+          description: "role on the contract, used by the template's signing order and the approval policy; CONTRACT_OWNER, LEGAL_REVIEWER, FINANCE_APPROVER, SECONDARY_APPROVER are the buyer's, SUPPLIER the supplier's"
         duties:
           type: array
           maxItems: 16
@@ -1067,6 +1074,12 @@ components:
                 ruleSetId: { type: string }
                 ruleSetVersion: { type: string }
                 documentBody: { type: string }
+                signerRoles:
+                  {
+                    type: string,
+                    description: "the template's signing order; the signers must follow it to be sent for review",
+                    example: "CONTRACT_OWNER;SUPPLIER",
+                  }
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
             reviewerId: { type: string }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }

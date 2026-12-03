@@ -84,3 +84,35 @@ test("BR-A07 and BR-A03 are checked again", () => {
   assert.equal(problems["members.0.duties"], "SOD_CONFLICT");
   assert.equal(problems.milestones, "PAYMENT_SPLIT_INVALID");
 });
+
+test("each role of the approval policy is held by a buyer member", () => {
+  const dual = { ...ready(), approvalPolicy: "FINANCE_PLUS_OWNER" };
+  assert.deepEqual(reviewProblems(dual), { members: "APPROVAL_ROLE_MISSING" });
+
+  dual.members[0].role = "CONTRACT_OWNER";
+  assert.deepEqual(reviewProblems(dual), { members: "APPROVAL_ROLE_MISSING" });
+
+  // The supplier cannot stand in for the buyer's finance approver.
+  dual.members[1].role = "FINANCE_APPROVER";
+  assert.deepEqual(reviewProblems(dual), { members: "APPROVAL_ROLE_MISSING" });
+
+  dual.members.push({
+    userId: "u-finance",
+    party: "BUYER",
+    role: "FINANCE_APPROVER",
+    duties: [],
+  });
+  dual.members[1].role = undefined;
+  assert.deepEqual(reviewProblems(dual), {});
+});
+
+test("no approver is needed when the policy or every milestone waives approval", () => {
+  const auto = { ...ready(), approvalPolicy: "AUTO_IF_ALL_CONDITIONS" };
+  assert.deepEqual(reviewProblems(auto), {});
+  const waived = { ...ready(), approvalPolicy: "DUAL_APPROVAL" };
+  waived.milestones = waived.milestones.map((m) => ({
+    ...m,
+    approval: "NONE",
+  }));
+  assert.deepEqual(reviewProblems(waived), {});
+});
