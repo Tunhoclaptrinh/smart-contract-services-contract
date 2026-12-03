@@ -1281,3 +1281,65 @@ test("PATCH refuses a file that is not PDF or DOCX, and too many appendices", as
   });
   assert.equal(tooMany.status, 400);
 });
+
+test("PATCH switches the template of a draft, as CodeCash let the drafter, and copies it again", async () => {
+  const { data } = await (
+    await create({
+      signers: [
+        { party: "BUYER", userId: "u-owner" },
+        { party: "SUPPLIER", userId: "u-supplier" },
+      ],
+    })
+  ).json();
+  // The same signing order keeps the signers; another order clears them for step 3.
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "SUPPLIER_FIRST",
+    templateVersion: 1,
+  });
+  assert.equal(res.status, 200);
+  const switched = (await res.json()).data;
+  assert.equal(switched.templateId, "SUPPLIER_FIRST");
+  assert.equal(switched.templateSnapshot.name, "Nhà cung cấp ký trước");
+  assert.equal(
+    switched.templateSnapshot.signerRoles,
+    "SUPPLIER;CONTRACT_OWNER",
+  );
+  assert.equal(switched.templateSnapshot.ruleSetId, "R_GOODS_STD");
+  assert.deepEqual(switched.signers, []);
+  assert.equal(switched.version, data.version + 1);
+  // The terms and milestones the drafter set stay.
+  assert.equal(switched.title, data.title);
+  assert.equal(switched.milestones.length, data.milestones.length);
+
+  const again = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: switched.version,
+    templateId: "SUPPLIER_FIRST",
+    title: "Đổi tên thôi",
+  });
+  const kept = (await again.json()).data;
+  assert.equal(kept.templateId, "SUPPLIER_FIRST");
+  assert.equal(kept.title, "Đổi tên thôi");
+});
+
+test("PATCH refuses a template that is not active or changed since read (409)", async () => {
+  const { data } = await (await create()).json();
+  const unknown = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "NO_SUCH_TEMPLATE",
+  });
+  assert.equal(unknown.status, 409);
+  assert.equal((await unknown.json()).code, "CONTRACT_TEMPLATE_UNAVAILABLE");
+  const stale = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "THREE_PARTY",
+    templateVersion: 99,
+  });
+  assert.equal(stale.status, 409);
+  // Nothing was written: the version read still works.
+  const ok = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "THREE_PARTY",
+  });
+  assert.equal(ok.status, 200);
+});

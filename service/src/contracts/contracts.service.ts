@@ -509,17 +509,38 @@ export class ContractsService {
 
     // Only the fields the caller sent: the DTO instance also carries the ones left out, as
     // undefined, which must not erase the stored terms. An explicit null still clears a field.
-    const { version: _read, ...sent } = input;
+    // The template is not a term: it is copied below, only when another one is chosen.
+    const {
+      version: _read,
+      templateId: pickedTemplate,
+      templateVersion: pickedVersion,
+      ...sent
+    } = input;
     const changes = Object.fromEntries(
       Object.entries(sent).filter(([, value]) => value !== undefined),
-    ) as Omit<UpdateContractDto, "version">;
+    ) as Omit<UpdateContractDto, "version" | "templateId" | "templateVersion">;
     const terms: Record<string, unknown> = { ...current, ...changes };
+    // Another template: checked like a new draft's (active, the version read), copied again below.
+    const switching =
+      pickedTemplate !== undefined && pickedTemplate !== current.templateId;
+    const template = switching
+      ? await this.templates.activeTemplate(actor, pickedTemplate)
+      : undefined;
+    if (switching && !template)
+      throw new ConflictException(CODES.TEMPLATE_UNAVAILABLE);
+    if (
+      template &&
+      pickedVersion !== undefined &&
+      template.version !== pickedVersion
+    )
+      throw new ConflictException(CODES.VERSION_CONFLICT);
     const ruleSet =
+      template ||
       changes.ruleSetId !== undefined ||
       (changes.type !== undefined && changes.type !== current.type)
         ? await this.templates.resolveRuleSet(
             String(current.organizationId),
-            String(current.templateId),
+            String(template?.id ?? current.templateId),
             String(terms.type),
             changes.ruleSetId,
           )
@@ -566,6 +587,8 @@ export class ContractsService {
             })),
           }),
           legalProfile: legalProfileOf(String(terms.type)).code,
+          ...(template &&
+            switchedTemplate(row, template, terms, ruleSet, changes)),
           ...(workflow && {
             workflowTemplate: workflow.id,
             milestones: cutMilestones(
@@ -1016,4 +1039,43 @@ export class ContractsService {
       createdAt: row.createdAt,
     };
   }
+}
+
+/**
+ * The fields a draft takes from a newly chosen template: the copy of the template, its text when
+ * the drafter had not written their own, and no signers when the signing order changed (the
+ * drafter picks them again in step 3; the members stay).
+ */
+function switchedTemplate(
+  row: RecordEntity,
+  template: RecordEntity,
+  terms: Record<string, unknown>,
+  ruleSet: { id: string; version: string },
+  changes: { documentBody?: string; signers?: unknown },
+) {
+  const before = row.templateSnapshot as
+    { documentBody?: string; signerRoles?: string } | undefined;
+  const ownText =
+    typeof row.documentBody === "string" &&
+    row.documentBody !== "" &&
+    row.documentBody !== (before?.documentBody ?? "");
+  const sameOrder = before?.signerRoles === template.signerRoles;
+  return {
+    templateId: template.id,
+    templateVersion: template.version,
+    templateSnapshot: {
+      id: template.id,
+      version: template.version,
+      name: template.name,
+      contractType: terms.type,
+      ruleSetId: ruleSet.id,
+      ruleSetVersion: ruleSet.version,
+      documentBody: template.documentBody ?? "",
+      signerRoles: template.signerRoles,
+    },
+    ...(changes.documentBody === undefined && !ownText
+      ? { documentBody: template.documentBody ?? "" }
+      : {}),
+    ...(changes.signers === undefined && !sameOrder ? { signers: [] } : {}),
+  };
 }

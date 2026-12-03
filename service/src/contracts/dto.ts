@@ -147,6 +147,12 @@ export class CreateContractDto extends ContractTermsDto {
 /** PATCH /contracts/{id}: any term, plus the version the caller read. */
 export class UpdateContractDto extends ContractTermsDto {
   @IsInt() @Min(1) version!: number;
+  /**
+   * Another active template for the draft, as CodeCash let the drafter switch it: its signing
+   * order, rule set and text are copied again. `templateVersion` is the version the caller read.
+   */
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) templateId?: string;
+  @IsOptional() @IsInt() @Min(1) templateVersion?: number;
   /** The signed document: its `id` is the `documentId` signing reads; null removes it. */
   @IsOptional()
   @ValidateNested()
