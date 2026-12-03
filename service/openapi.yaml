@@ -30,6 +30,10 @@ paths:
       description: >
         Contract templates fill the signers and default terms of a new draft; the milestone
         workflow is chosen by the contract type (GOODS_SUPPLY → WF_GOODS_4STAGE, …).
+        `includeInactive=true` also lists retired templates, for the administration only
+        (`contract-templates:update`, else 403 PERMISSION_DENIED).
+      parameters:
+        - { name: includeInactive, in: query, schema: { type: boolean } }
       responses:
         "200":
           description: Templates
@@ -53,6 +57,71 @@ paths:
           {
             $ref: "#/components/responses/Problem",
             description: "AUTHENTICATION_REQUIRED",
+          }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (includeInactive without contract-templates:update)",
+          }
+    post:
+      tags: [templates]
+      summary: Add a shared contract template (system administrator)
+      description: >
+        `contract-templates:create`. The code becomes the id. The rule set defaults to the
+        type's standard one; another must be configured for the same type (422 INVALID_OPTION);
+        the service pins its version. Drafts copy the template when created, so later edits
+        never change them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Template" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_CODE_TAKEN",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), INVALID_OPTION (ruleSetId)",
+          }
+  /templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [templates]
+      summary: Edit a contract template (system administrator)
+      description: >
+        `contract-templates:update`. Only the fields sent change; `version` must be the one
+        read. A new contract type moves the template to that type's rule set. `active: false`
+        retires it: drafters no longer see it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TemplatePatch"
+                - required: [version]
+      responses:
+        "200": { $ref: "#/components/responses/Template" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), INVALID_OPTION (ruleSetId)",
           }
   /contracts:
     post:
@@ -613,6 +682,52 @@ components:
         maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
         documentBody: { type: string }
         active: { type: boolean }
+        code: { type: string }
+        origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
+        updatedAt: { type: string, format: date-time }
+    TemplatePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        description: { type: string, maxLength: 2000 }
+        contractType: { $ref: "#/components/schemas/ContractType" }
+        approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
+        valueVnd: { $ref: "#/components/schemas/Vnd" }
+        graceDays: { type: integer, minimum: 0, maximum: 60 }
+        penaltyRatePct: { $ref: "#/components/schemas/Percent" }
+        maxPenaltyPct: { $ref: "#/components/schemas/Percent" }
+        signerRoles:
+          type: string
+          pattern: "^(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)(;(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)){0,3}$"
+          example: "CONTRACT_OWNER;SUPPLIER"
+        ruleSetId: { type: string, example: R_SERVICE_STD }
+        documentBody: { type: string, maxLength: 20000 }
+        active: { type: boolean }
+    TemplateInput:
+      allOf:
+        - $ref: "#/components/schemas/TemplatePatch"
+        - type: object
+          required:
+            [
+              code,
+              name,
+              contractType,
+              approvalPolicy,
+              valueVnd,
+              graceDays,
+              penaltyRatePct,
+              maxPenaltyPct,
+              signerRoles,
+            ]
+          properties:
+            code:
+              {
+                type: string,
+                pattern: "^[A-Za-z0-9_-]{1,60}$",
+                example: SERVICE_DUAL,
+              }
     Stage:
       type: object
       properties:
@@ -997,6 +1112,15 @@ components:
             activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
+    Template:
+      description: The template
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  { data: { $ref: "#/components/schemas/ContractTemplate" } }
     Contract:
       description: The contract
       content:
