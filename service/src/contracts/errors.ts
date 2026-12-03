@@ -31,6 +31,8 @@ export const CODES = {
   SIGNER_ORDER_MISMATCH: "SIGNER_ORDER_MISMATCH",
   /** No buyer member holds a role the approval policy needs to approve the milestones. */
   APPROVAL_ROLE_MISSING: "APPROVAL_ROLE_MISSING",
+  /** POST /templates with a code another template already has. */
+  TEMPLATE_CODE_TAKEN: "TEMPLATE_CODE_TAKEN",
   RULE_SET_UNAVAILABLE: "RULE_SET_UNAVAILABLE",
   PARTY_NAME_UNAVAILABLE: "PARTY_NAME_UNAVAILABLE",
 } as const;

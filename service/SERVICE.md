@@ -23,8 +23,9 @@ Mỗi tệp trong `service/src` một dòng: làm gì. AI đọc bảng này tha
 | `main.ts` | Khởi động: `bootstrapService({ module, name, port })`; nạp mẫu (`TemplatesService.seed`) và đổi tiền đã lưu theo triệu sang đồng (`ContractsService.upgradeStoredMoney`) trước khi nhận request |
 | `templates/seed.ts` | 4 mẫu thứ tự ký và 4 quy trình theo loại, mỗi mẫu khai báo ruleSetId/ruleSetVersion |
 | `templates/rule-sets.ts` | ID bộ luật theo loại trong Data Pack, kiểm metadata release (`configuredRuleSet`), bổ sung metadata còn thiếu ở template cũ mà không ghi đè cấu hình |
-| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`), `resolveRuleSet` theo loại/mẫu/tổ chức |
-| `templates/templates.controller.ts` | `GET /templates` |
+| `templates/dto.ts` | Thân request quản trị mẫu (class-validator): thêm (`CreateTemplateDto`), sửa có phiên bản (`UpdateTemplateDto`), xem cả mẫu đã ngừng (`ListTemplatesDto`) |
+| `templates/templates.service.ts` | Nạp mẫu một lần (`seed`); đọc mẫu đang dùng và quy trình mốc người gọi được dùng (`list`, quản trị xem cả mẫu đã ngừng); quản trị thêm, sửa mẫu (`create`, `update`: tiền theo đồng, trần phạt BR-A05, bộ luật cùng loại); tra một mẫu (`activeTemplate`), quy trình chuẩn của một loại (`standardWorkflow`), `resolveRuleSet` theo loại/mẫu/tổ chức |
+| `templates/templates.controller.ts` | `GET /templates`, `POST /templates`, `PATCH /templates/{id}` |
 | `contracts/money.ts` | Tiền theo đồng đầy đủ bằng hàm chung `money.ts` của chassis: chia giá trị theo tỷ lệ (`splitVnd`, mốc cuối nhận phần dư); đổi bản ghi cũ lưu theo triệu sang đồng (`upgradeContractMoney`, `upgradeTemplateMoney`, `millionToVnd`) |
 | `contracts/schedule.ts` | Tỷ lệ (chuỗi thập phân, tính bằng bigint) và hạn mốc: `scheduleDueDates`, `cutMilestones` (tiền từng mốc chia theo tỷ lệ, mốc cuối nhận phần dư) |
 | `contracts/milestones.ts` | Sửa mốc bằng tay: kiểm BR-A03 (tổng 100,00%), BR-A04 (hạn trong thời hạn, không giảm), đủ mốc của quy trình (`milestoneProblems`); áp thay đổi, tính lại tiền (`applyMilestoneEdits`) |
@@ -76,7 +77,7 @@ Chỉ service này ghi các bảng (collection) dưới đây; service khác h�
 
 | Collection | Ý nghĩa | Khai báo trong `packages/contracts/resources.json`? |
 | --- | --- | --- |
-| contract-templates | Mẫu: thứ tự ký, điều khoản phạt, valueVnd và ruleSetId/ruleSetVersion (4 mẫu nạp sẵn) | chưa |
+| contract-templates | Mẫu: thứ tự ký, điều khoản phạt, valueVnd và ruleSetId/ruleSetVersion (4 mẫu nạp sẵn, quản trị thêm, sửa qua `POST`, `PATCH /templates`; `origin` SEED hay APP) | chưa |
 | contract-drafts | Hợp đồng từ lúc soạn: điều khoản (giá trị `valueVnd`, tiền từng mốc `plannedVnd`, đồng đầy đủ), `state`, `version`, `templateSnapshot`, ruleSetId/ruleSetVersion, buyerName/supplierName, mảng `milestones`, `signers`, `members`, `confirmations` | có (phần nền khai báo sẵn; bản ghi mang `origin: APP` nên CRUD chung không sửa, xoá được) |
 | milestone-templates | Quy trình mốc theo loại hợp đồng, mỗi bản ghi một quy trình kèm ruleSetId/ruleSetVersion và `stages` (4 quy trình nạp sẵn của `OPS`; bản sao riêng của công ty theo N2) | có (phần nền khai báo sẵn) |
 | comments | Bình luận rà soát, mỗi bình luận một bản ghi (`contractId`, `userId`, `party`, `text`), chỉ thêm | không, cố ý: khai báo thì CRUD chung `/resources/comments` cho đọc bình luận mọi hợp đồng, bỏ qua BR-A01 |
@@ -90,7 +91,9 @@ Chi tiết ở `service/openapi.yaml`. Mỗi endpoint có ít nhất một lỗi
 
 | Phương thức, đường dẫn | Quyền | Lỗi nghiệp vụ |
 | --- | --- | --- |
-| `GET /templates` | đã đăng nhập | 401 `AUTHENTICATION_REQUIRED` |
+| `GET /templates` | đã đăng nhập; `includeInactive=true` cần `contract-templates:update` | 401 `AUTHENTICATION_REQUIRED`; 403 `PERMISSION_DENIED` |
+| `POST /templates` | `contract-templates:create` (quản trị hệ thống) | 400 trường sai; 409 `TEMPLATE_CODE_TAKEN`; 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `INVALID_OPTION` (bộ luật khác loại) |
+| `PATCH /templates/{id}` | `contract-templates:update` (quản trị hệ thống) | 404 `RECORD_NOT_FOUND`; 409 `VERSION_CONFLICT`; 422 như `POST` |
 | `POST /contracts` | `contracts:draft-write` (bên mua) | 403 `PERMISSION_DENIED`; 409 `CONTRACT_TEMPLATE_UNAVAILABLE`, `VERSION_CONFLICT`, `WORKFLOW_UNAVAILABLE`; 422 `PENALTY_CAP_EXCEEDS_LEGAL_LIMIT` (BR-A05), `PENALTY_INCONSISTENT`, `INVALID_DATES`, `INVALID_SIGNER`, `SIGNERS_BOTH_SIDES`, `SIGNER_COUNT`, `INVALID_SUPPLIER` |
 | `GET /contracts` | `contracts:read`, thành viên hợp đồng; truy vấn danh sách chung (`runList`): tìm, `filters` JSON, sắp xếp, trang, `facets` đếm theo trạng thái, bên, loại, chính sách, `yourTurn` | 400 `INVALID_FILTER`, `INVALID_SORT`, `INVALID_PAGINATION` |
 | `GET /contracts/{id}` | thành viên hợp đồng | 404 `RECORD_NOT_FOUND` (BR-A01) |
