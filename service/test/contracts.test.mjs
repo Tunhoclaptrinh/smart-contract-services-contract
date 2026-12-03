@@ -1234,3 +1234,50 @@ test("package keeps only schema fields while detail retains the payment and disp
   assert.equal(frozen.status, 409);
   assert.equal((await frozen.json()).code, "CONTRACT_LOCKED");
 });
+
+// The contract file and appendices signing stores (POST /documents): contract keeps the references.
+test("PATCH keeps the contract file and appendices; signing reads documentId", async () => {
+  const { data } = await (await create()).json();
+  const file = { id: "doc-1", name: "hop-dong.pdf", kind: "PDF", size: 1024 };
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    document: file,
+    appendices: [
+      { id: "doc-2", name: "phu-luc.docx", kind: "DOCX", size: 2048 },
+    ],
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const saved = (await res.json()).data;
+  assert.deepEqual(saved.document, file);
+  assert.equal(saved.documentId, "doc-1");
+  assert.equal(saved.appendices.length, 1);
+
+  // Other edits keep them; null removes the file.
+  const cleared = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    document: null,
+  });
+  const after = (await cleared.json()).data;
+  assert.equal(after.document, null);
+  assert.equal(after.documentId, null);
+  assert.equal(after.appendices.length, 1);
+});
+
+test("PATCH refuses a file that is not PDF or DOCX, and too many appendices", async () => {
+  const { data } = await (await create()).json();
+  const wrongKind = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    document: { id: "doc-1", name: "a.exe", kind: "EXE", size: 10 },
+  });
+  assert.equal(wrongKind.status, 400);
+  const tooMany = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    appendices: Array.from({ length: 21 }, (_, i) => ({
+      id: `doc-${i}`,
+      name: `pl-${i}.pdf`,
+      kind: "PDF",
+      size: 1,
+    })),
+  });
+  assert.equal(tooMany.status, 400);
+});

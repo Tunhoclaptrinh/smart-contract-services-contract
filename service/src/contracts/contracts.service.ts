@@ -1002,6 +1002,10 @@ export class ContractsService {
       paymentTermDays: row.paymentTermDays ?? null,
       latePaymentRatePct: row.latePaymentRatePct ?? null,
       documentBody: row.documentBody,
+      // The contract file and appendices stored by signing; signing signs `documentId`.
+      document: row.document ?? null,
+      documentId: (row.document as { id?: string } | null)?.id ?? null,
+      appendices: row.appendices ?? [],
       signers: row.signers ?? [],
       milestones: row.milestones ?? [],
       members: row.members ?? [],
