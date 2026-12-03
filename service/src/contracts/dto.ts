@@ -65,6 +65,22 @@ export const EVENT_TYPES = [
 const DECIMAL = /^\d{1,7}(?:[.,]\d{1,2})?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** The most appendices a contract carries (CodeCash `MAX_APPENDICES`). */
+export const MAX_APPENDICES = 20;
+/** The largest contract file signing stores (signing `DOCUMENT_MAX_BYTES`, BR-A11). */
+export const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * A file of the contract stored by signing (`POST /documents`, TV3): its id there and what the
+ * drafter sees of it. Contract keeps the reference only; signing keeps and checks the bytes.
+ */
+export class DocumentRefDto {
+  @IsString() @IsNotEmpty() @MaxLength(64) id!: string;
+  @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
+  @IsIn(["PDF", "DOCX"]) kind!: "PDF" | "DOCX";
+  @IsInt() @Min(0) @Max(DOCUMENT_MAX_BYTES) size!: number;
+}
+
 export class SignerDto {
   @IsIn(["BUYER", "SUPPLIER"])
   party!: "BUYER" | "SUPPLIER";
@@ -131,6 +147,23 @@ export class CreateContractDto extends ContractTermsDto {
 /** PATCH /contracts/{id}: any term, plus the version the caller read. */
 export class UpdateContractDto extends ContractTermsDto {
   @IsInt() @Min(1) version!: number;
+  /**
+   * Another active template for the draft, as CodeCash let the drafter switch it: its signing
+   * order, rule set and text are copied again. `templateVersion` is the version the caller read.
+   */
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) templateId?: string;
+  @IsOptional() @IsInt() @Min(1) templateVersion?: number;
+  /** The signed document: its `id` is the `documentId` signing reads; null removes it. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DocumentRefDto)
+  document?: DocumentRefDto | null;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_APPENDICES)
+  @ValidateNested({ each: true })
+  @Type(() => DocumentRefDto)
+  appendices?: DocumentRefDto[];
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(250) title?: string;
   @IsOptional() @IsIn(CONTRACT_TYPES) type?: ContractType;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) supplierId?: string;

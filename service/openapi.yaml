@@ -770,10 +770,29 @@ components:
       properties:
         party: { $ref: "#/components/schemas/Party" }
         userId: { type: string, maxLength: 60 }
+    DocumentRef:
+      type: object
+      additionalProperties: false
+      required: [id, name, kind, size]
+      description: A file of the contract stored by signing (TV3); contract keeps the reference only.
+      properties:
+        id: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 255 }
+        kind: { type: string, enum: [PDF, DOCX] }
+        size: { type: integer, minimum: 0, maximum: 20971520 }
     ContractPatch:
       type: object
       additionalProperties: false
       properties:
+        templateId:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Another active template for the draft. Its signing order, rule set and text are copied again (templateSnapshot); a different signing order clears the signers, the members stay. 409 CONTRACT_TEMPLATE_UNAVAILABLE when it is not active.
+        templateVersion:
+          type: integer
+          minimum: 1
+          description: The version of templateId the caller read; 409 VERSION_CONFLICT when it changed since.
         ruleSetId:
           type: string
           minLength: 1
@@ -812,6 +831,15 @@ components:
             description: "per year, 0–100; set together with paymentTermDays (late payment, Luật Thương mại 2005, Điều 306). POST: both left out → 30 days, 10.00 proposed; both null → no payment terms",
           }
         documentBody: { type: string, maxLength: 50000 }
+        document:
+          description: "the contract file stored by signing (`POST /documents`, PRIMARY); its id is the `documentId` signing signs; null removes it"
+          oneOf:
+            - $ref: "#/components/schemas/DocumentRef"
+            - type: "null"
+        appendices:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/DocumentRef" }
         signers:
           type: array
           maxItems: 4
@@ -1095,6 +1123,17 @@ components:
             paymentTermDays: { type: [integer, "null"] }
             latePaymentRatePct: { type: [string, "null"] }
             documentBody: { type: string }
+            document:
+              oneOf:
+                - $ref: "#/components/schemas/DocumentRef"
+                - type: "null"
+            documentId:
+              type: [string, "null"]
+              readOnly: true
+              description: "id of `document` at signing (read by `GET /signing-sessions/contracts/{id}/setup`)"
+            appendices:
+              type: array
+              items: { $ref: "#/components/schemas/DocumentRef" }
             signers:
               type: array
               items: { $ref: "#/components/schemas/Signer" }

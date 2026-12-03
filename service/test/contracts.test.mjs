@@ -1234,3 +1234,112 @@ test("package keeps only schema fields while detail retains the payment and disp
   assert.equal(frozen.status, 409);
   assert.equal((await frozen.json()).code, "CONTRACT_LOCKED");
 });
+
+// The contract file and appendices signing stores (POST /documents): contract keeps the references.
+test("PATCH keeps the contract file and appendices; signing reads documentId", async () => {
+  const { data } = await (await create()).json();
+  const file = { id: "doc-1", name: "hop-dong.pdf", kind: "PDF", size: 1024 };
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    document: file,
+    appendices: [
+      { id: "doc-2", name: "phu-luc.docx", kind: "DOCX", size: 2048 },
+    ],
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const saved = (await res.json()).data;
+  assert.deepEqual(saved.document, file);
+  assert.equal(saved.documentId, "doc-1");
+  assert.equal(saved.appendices.length, 1);
+
+  // Other edits keep them; null removes the file.
+  const cleared = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    document: null,
+  });
+  const after = (await cleared.json()).data;
+  assert.equal(after.document, null);
+  assert.equal(after.documentId, null);
+  assert.equal(after.appendices.length, 1);
+});
+
+test("PATCH refuses a file that is not PDF or DOCX, and too many appendices", async () => {
+  const { data } = await (await create()).json();
+  const wrongKind = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    document: { id: "doc-1", name: "a.exe", kind: "EXE", size: 10 },
+  });
+  assert.equal(wrongKind.status, 400);
+  const tooMany = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    appendices: Array.from({ length: 21 }, (_, i) => ({
+      id: `doc-${i}`,
+      name: `pl-${i}.pdf`,
+      kind: "PDF",
+      size: 1,
+    })),
+  });
+  assert.equal(tooMany.status, 400);
+});
+
+test("PATCH switches the template of a draft, as CodeCash let the drafter, and copies it again", async () => {
+  const { data } = await (
+    await create({
+      signers: [
+        { party: "BUYER", userId: "u-owner" },
+        { party: "SUPPLIER", userId: "u-supplier" },
+      ],
+    })
+  ).json();
+  // The same signing order keeps the signers; another order clears them for step 3.
+  const res = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "SUPPLIER_FIRST",
+    templateVersion: 1,
+  });
+  assert.equal(res.status, 200);
+  const switched = (await res.json()).data;
+  assert.equal(switched.templateId, "SUPPLIER_FIRST");
+  assert.equal(switched.templateSnapshot.name, "Nhà cung cấp ký trước");
+  assert.equal(
+    switched.templateSnapshot.signerRoles,
+    "SUPPLIER;CONTRACT_OWNER",
+  );
+  assert.equal(switched.templateSnapshot.ruleSetId, "R_GOODS_STD");
+  assert.deepEqual(switched.signers, []);
+  assert.equal(switched.version, data.version + 1);
+  // The terms and milestones the drafter set stay.
+  assert.equal(switched.title, data.title);
+  assert.equal(switched.milestones.length, data.milestones.length);
+
+  const again = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: switched.version,
+    templateId: "SUPPLIER_FIRST",
+    title: "Đổi tên thôi",
+  });
+  const kept = (await again.json()).data;
+  assert.equal(kept.templateId, "SUPPLIER_FIRST");
+  assert.equal(kept.title, "Đổi tên thôi");
+});
+
+test("PATCH refuses a template that is not active or changed since read (409)", async () => {
+  const { data } = await (await create()).json();
+  const unknown = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "NO_SUCH_TEMPLATE",
+  });
+  assert.equal(unknown.status, 409);
+  assert.equal((await unknown.json()).code, "CONTRACT_TEMPLATE_UNAVAILABLE");
+  const stale = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "THREE_PARTY",
+    templateVersion: 99,
+  });
+  assert.equal(stale.status, 409);
+  // Nothing was written: the version read still works.
+  const ok = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: data.version,
+    templateId: "THREE_PARTY",
+  });
+  assert.equal(ok.status, 200);
+});
