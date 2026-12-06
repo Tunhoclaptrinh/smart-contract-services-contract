@@ -1,5 +1,9 @@
 /** The schema fields owned by contract; signing adds schema, document and signatures. */
-import type { ContractPackageV1, RecordEntity } from "@sc/nest-common";
+import {
+  withEvaluationTerms,
+  type ContractPackageV1,
+  type RecordEntity,
+} from "@sc/nest-common";
 import { ConflictException } from "@nestjs/common";
 import { configuredRuleSet } from "../templates/rule-sets";
 import { CODES } from "./errors";
@@ -73,7 +77,7 @@ export function toPackageTerms(row: RecordEntity): PackageTerms {
     throw new ConflictException(CODES.PARTY_NAME_UNAVAILABLE);
   const policy = String(row.approvalPolicy);
   const milestones = (row.milestones ?? []) as Milestone[];
-  return {
+  return withEvaluationTerms({
     contract: {
       id: String(row.id),
       code: String(row.code),
@@ -111,5 +115,5 @@ export function toPackageTerms(row: RecordEntity): PackageTerms {
       })),
     members: packageMembers((row.members ?? []) as Member[]),
     ruleSet,
-  };
+  });
 }

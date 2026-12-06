@@ -80,6 +80,7 @@ test("the contract and the parties in the package's names", () => {
     end: "2027-06-30",
     approvalPolicy: "DUAL_APPROVAL",
     legalProfile: "COMMERCIAL",
+    autoReleaseAllowed: false,
   });
   assert.deepEqual(terms.parties, {
     buyer: { id: "B010", name: "Nova An Business JSC" },
@@ -112,6 +113,44 @@ test("the contract's late penalty is copied to every milestone, with its own fla
   }
   assert.equal(first.latePenalty, true);
   assert.equal(second.latePenalty, false);
+});
+
+test("each milestone carries the terms the engine evaluates, derived as CodeCash does", () => {
+  const rows = (approvalPolicy) =>
+    toPackageTerms(
+      row({
+        approvalPolicy,
+        milestones: [
+          milestone(1, "30.00", "370370367", {
+            eventTypes: ["DELIVERY", "INVOICE"],
+          }),
+          milestone(2, "70.00", "864197523", { approval: "NONE" }),
+        ],
+      }),
+    );
+  const dual = rows("DUAL_APPROVAL");
+  const [first, second] = dual.milestones;
+  assert.equal(first.ruleScope, `${dual.ruleSet.id}:STAGE_1`);
+  assert.equal(
+    first.requiredCondition,
+    "EVENT:DELIVERY AND EVENT:INVOICE AND APPROVAL_QUORUM:2 AND NO_OPEN_DISPUTE",
+  );
+  assert.equal(first.conditionLogic, "ALL");
+  assert.equal(first.invoiceRequired, true);
+  assert.equal(first.approvalRequired, true);
+  assert.equal(first.approvalQuorum, 2);
+  assert.equal(first.holdOnOpenDispute, true);
+  // No approval and no invoice: neither is required, and the quorum is 0.
+  assert.equal(second.requiredCondition, "EVENT:DELIVERY AND NO_OPEN_DISPUTE");
+  assert.equal(second.invoiceRequired, false);
+  assert.equal(second.approvalRequired, false);
+  assert.equal(second.approvalQuorum, 0);
+  assert.equal(dual.contract.autoReleaseAllowed, false);
+  assert.equal(
+    rows("AUTO_IF_ALL_CONDITIONS").contract.autoReleaseAllowed,
+    true,
+  );
+  assert.equal(rows("SINGLE_BUYER_APPROVAL").milestones[0].approvalQuorum, 1);
 });
 
 test("approval roles follow the policy; a milestone without approval has none", () => {
