@@ -208,6 +208,49 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "SEED_NOT_DELETABLE (Data Pack row), STILL_IN_USE",
           }
+  /templates/{id}/hidden:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [templates]
+      summary: Hide a shared contract template from the caller's company, or show it again
+      description: >
+        `contract-templates:update` (the company's ORG_ADMIN). A hidden shared template leaves the
+        drafters' `GET /templates` and cannot start a draft (409 CONTRACT_TEMPLATE_UNAVAILABLE);
+        other companies and the drafts that already use it are not touched, and its version stays.
+        The administration's list (`includeInactive=true`) keeps it with `hidden: true`. Only a
+        shared template (`organizationId` OPS) is hidden; a company retires its own instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hidden]
+              additionalProperties: false
+              properties: { hidden: { type: boolean } }
+      responses:
+        "200":
+          description: The template as the caller's company sees it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: "#/components/schemas/ContractTemplate" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_NOT_SHARED (the caller's own template, or the platform hiding its own)",
+          }
   /templates/{id}/history:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -1845,6 +1888,11 @@ components:
         active: { type: boolean }
         code: { type: string }
         origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
+        hidden:
+          {
+            type: boolean,
+            description: "a shared template the caller's company hid from its drafters (PUT /templates/{id}/hidden)",
+          }
         updatedAt: { type: string, format: date-time }
     TermStandard:
       type: object

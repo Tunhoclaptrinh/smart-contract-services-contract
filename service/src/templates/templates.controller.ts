@@ -18,7 +18,12 @@ import {
   type Actor,
 } from "@sc/nest-common";
 import { CODES } from "../contracts/errors";
-import { CreateTemplateDto, ListTemplatesDto, UpdateTemplateDto } from "./dto";
+import {
+  CreateTemplateDto,
+  ListTemplatesDto,
+  SetTemplateHiddenDto,
+  UpdateTemplateDto,
+} from "./dto";
 import { SetApprovalTiersDto, SetTermStandardsDto } from "./catalog.dto";
 import { TemplatesService } from "./templates.service";
 
@@ -123,6 +128,16 @@ export class TemplatesController {
   @RequirePermission("contract-templates:delete")
   async remove(@CurrentUser() actor: Actor, @Param("id") id: string) {
     await this.templates.remove(actor, id);
+  }
+
+  @Put(":id/hidden")
+  @RequirePermission("contract-templates:update")
+  setHidden(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: SetTemplateHiddenDto,
+  ) {
+    return this.templates.setHidden(actor, id, body.hidden);
   }
 
   @Get(":id/history")

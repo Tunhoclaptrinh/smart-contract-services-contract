@@ -390,3 +390,105 @@ test("a template is deleted only when made here and no draft started from it", a
   const missing = await call("DELETE", "/templates/NOPE", admin);
   assert.equal(missing.status, 404);
 });
+
+test("a company's administrator deletes a template it made and no draft used", async () => {
+  const orgAdmin = actor("u-org-admin", "ORG_ADMIN", "B010");
+  const made = await call(
+    "POST",
+    "/templates",
+    orgAdmin,
+    template({ code: "NOVA_COPY", name: "Bản của Nova An" }),
+  );
+  assert.equal(made.status, 201, JSON.stringify(await made.clone().json()));
+  assert.equal(
+    (await call("DELETE", "/templates/NOVA_COPY", orgAdmin)).status,
+    204,
+  );
+});
+
+test("a company hides a shared template from its drafters only, and shows it again", async () => {
+  const orgAdmin = actor("u-org-admin", "ORG_ADMIN", "B010");
+  const otherOwner = actor("u-other", "CONTRACT_OWNER", "B020");
+  const drafting = async (token) =>
+    (
+      await (await call("GET", "/templates", token)).json()
+    ).data.contractTemplates.map((row) => row.id);
+
+  const before = (
+    await (await call("GET", "/templates", owner)).json()
+  ).data.contractTemplates.find((row) => row.id === "THREE_PARTY");
+  const hid = await call("PUT", "/templates/THREE_PARTY/hidden", orgAdmin, {
+    hidden: true,
+  });
+  assert.equal(hid.status, 200, JSON.stringify(await hid.clone().json()));
+  const view = (await hid.json()).data;
+  assert.equal(view.hidden, true);
+  assert.equal(
+    view.version,
+    before.version,
+    "the template itself did not change",
+  );
+
+  assert.ok(!(await drafting(owner)).includes("THREE_PARTY"));
+  assert.ok(
+    (await drafting(otherOwner)).includes("THREE_PARTY"),
+    "other companies still see it",
+  );
+  const admin = (
+    await (
+      await call("GET", "/templates?includeInactive=true", orgAdmin)
+    ).json()
+  ).data.contractTemplates.find((row) => row.id === "THREE_PARTY");
+  assert.equal(admin.hidden, true, "the administration lists it, marked");
+
+  const refused = await call("POST", "/contracts", owner, {
+    templateId: "THREE_PARTY",
+    templateVersion: before.version,
+    title: "Ba bên",
+    type: "GOODS_SUPPLY",
+    supplierId: "S015",
+    valueVnd: "100000000",
+    startDate: "2027-01-01",
+    endDate: "2027-06-30",
+  });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).code, "CONTRACT_TEMPLATE_UNAVAILABLE");
+
+  const shown = await call("PUT", "/templates/THREE_PARTY/hidden", orgAdmin, {
+    hidden: false,
+  });
+  assert.equal((await shown.json()).data.hidden, false);
+  assert.ok((await drafting(owner)).includes("THREE_PARTY"));
+});
+
+test("hiding: a company's own template is retired instead (409), drafters may not hide (403)", async () => {
+  const orgAdmin = actor("u-org-admin", "ORG_ADMIN", "B010");
+  await call(
+    "POST",
+    "/templates",
+    orgAdmin,
+    template({ code: "NOVA_OWN", name: "Của Nova An" }),
+  );
+  const own = await call("PUT", "/templates/NOVA_OWN/hidden", orgAdmin, {
+    hidden: true,
+  });
+  assert.equal(own.status, 409);
+  assert.equal((await own.json()).code, "TEMPLATE_NOT_SHARED");
+  assert.equal(
+    (
+      await call("PUT", "/templates/BUYER_FIRST/hidden", owner, {
+        hidden: true,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await call("PUT", "/templates/NOPE/hidden", orgAdmin, { hidden: true }))
+      .status,
+    404,
+  );
+  assert.equal(
+    (await call("PUT", "/templates/BUYER_FIRST/hidden", orgAdmin, {})).status,
+    400,
+  );
+});

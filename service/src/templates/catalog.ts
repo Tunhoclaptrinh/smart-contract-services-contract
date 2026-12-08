@@ -122,7 +122,7 @@ export const workflowView = (row: RecordEntity) => ({
 });
 
 /** The company a catalogue row belongs to; rows written before companies had their own are shared. */
-const ownerOf = (row: RecordEntity) =>
+export const ownerOf = (row: RecordEntity) =>
   String(row.organizationId ?? PLATFORM_ORG);
 const shared = (row: RecordEntity) => ownerOf(row) === PLATFORM_ORG;
 /**
