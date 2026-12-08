@@ -81,7 +81,7 @@ sequenceDiagram
   S->>D: lưu tên tổ chức còn thiếu từ JWT của bên xác nhận; đủ hai bên: AGREED + outbox contract.agreed
   participant B as bus
   D-->>B: OutboxRelay đẩy outbox lên bus (khi có BUS_URL) → audit
-  Note over S: signing (TV3) gọi LOCK, UNLOCK, ACTIVATE bằng token người ký
+  Note over S: signing gọi LOCK bằng JWT; job gọi ACTIVATE, UNLOCK qua /internal/signing/contracts với x-signing-key
 ```
 
 ## Dữ liệu sở hữu
@@ -213,9 +213,7 @@ Chỗ quy tắc nghiệp vụ cần diễn giải thêm, và service xử lý th
 - BR-A08: mỗi bên một xác nhận, gắn `contractVersion`; xác nhận lại thì thay xác nhận cũ của bên đó;
   đủ hai bên thì `AGREED`. Xác nhận với version cũ trả 409 `CONFIRMATION_RESET` (người đó đọc lại
   điều khoản mới). Thành viên nào của bên đó cũng xác nhận được, chưa giới hạn theo vai trò.
-- `LOCK`, `UNLOCK`, `ACTIVATE`: signing (TV3) chuyển tiếp token của người ký hoặc người mở phiên
-  ký, nên contract kiểm người đó là thành viên có `signing:sign` hoặc `signing:cancel`; chưa có
-  token riêng giữa service. Cần chốt với TV3.
+- `LOCK` dùng JWT thành viên. Job signing chỉ gọi `ACTIVATE`, `UNLOCK` qua route nội bộ, người thực hiện `service:signing`; vẫn dùng máy trạng thái, kiểm version, audit và outbox chung.
 - Gửi rà soát kiểm lại toàn bộ (mốc, nhiệm vụ, 1–4 người ký) vì bản nháp được lưu dở; người ký phải
   là thành viên đúng bên.
 - Sự kiện ghi vào `outbox` trong cùng giao dịch với bước chuyển: bước bị từ chối thì không có sự
@@ -340,3 +338,17 @@ execution, và chứng minh các trường paymentTermDays/latePaymentRatePct/mi
 Không sửa schema chung. `rule-sets.test.mjs` phủ legacy, release template riêng, phiên bản được
 đóng băng, đổi loại, backfill idempotent, thiếu tên và cấu hình không hợp lệ. Các ca HTTP kiểm
 DTO/chọn rule/sửa nháp, JWT tên bên, giới hạn trạng thái và metadata riêng.
+
+## Job nền signing và người nhận thông báo
+
+| Tệp mới | Chức năng |
+| --- | --- |
+| `contracts/signing-key.guard.ts` | SHA-256 + timingSafeEqual kiểm SIGNING_CONTRACT_KEY, tối thiểu 32 ký tự; thiếu/cấu hình ngắn trả 503 SIGNING_KEY_NOT_CONFIGURED, sai header trả 401 INVALID_SIGNING_KEY |
+| `contracts/internal-signing.controller.ts` | @Public + SigningKeyGuard, DTO action/version, IdempotencyStore theo service và ID hợp đồng |
+
+| Endpoint nội bộ (gọi thẳng CONTRACT_URL) | Kết quả |
+| --- | --- |
+| `GET /internal/signing/contracts/{id}` | Chỉ `{id, state, version}`; 404 RECORD_NOT_FOUND |
+| `POST /internal/signing/contracts/{id}/transitions` | `{action, version}`, bắt buộc Idempotency-Key; chỉ ACTIVATE/UNLOCK (khác trả 403 SIGNING_ACTION_FORBIDDEN); 409 VERSION_CONFLICT/INVALID_TRANSITION; replay không ghi audit lần hai |
+
+Khoá không thay JWT trên `/contracts`. `contract.review_requested.data.recipientIds` lấy thành viên SUPPLIER; `contract.agreed.data.recipientIds` lấy cả hai bên trừ actor. Khử trùng từ membership đã lưu; không đọc người nhận từ body. Hai sự kiện giữ trường cũ.

@@ -23,6 +23,76 @@ tags:
   - name: contracts
   - name: review
 paths:
+  /internal/signing/contracts/{id}:
+    get:
+      tags: [contracts]
+      summary: Internal signing state read (direct service URL)
+      security: [{ signingKey: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Envelope with data containing only id, state, version
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        required: [id, state, version]
+                        additionalProperties: false
+                        properties:
+                          id: { type: string }
+                          state: { type: string }
+                          version: { type: integer }
+        "401": { description: INVALID_SIGNING_KEY }
+        "404": { description: RECORD_NOT_FOUND }
+        "503": { description: SIGNING_KEY_NOT_CONFIGURED }
+  /internal/signing/contracts/{id}/transitions:
+    post:
+      tags: [contracts]
+      summary: Internal signing ACTIVATE or compensation UNLOCK
+      description: Same state machine, version check, audit and outbox as user transitions. Actor is service:signing. Unsupported string actions return 403.
+      security: [{ signingKey: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - {
+            name: Idempotency-Key,
+            in: header,
+            required: true,
+            schema: { type: string, pattern: '^[\w.:-]{8,128}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, version]
+              properties:
+                action: { type: string, enum: [ACTIVATE, UNLOCK] }
+                version: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          {
+            description: "Envelope with data {id, state, version}; replay returns Idempotent-Replayed header",
+          }
+        "400":
+          {
+            description: IDEMPOTENCY_KEY_REQUIRED or INVALID_IDEMPOTENCY_KEY or validation error,
+          }
+        "401": { description: INVALID_SIGNING_KEY }
+        "403": { description: SIGNING_ACTION_FORBIDDEN }
+        "404": { description: RECORD_NOT_FOUND }
+        "409":
+          {
+            description: VERSION_CONFLICT or INVALID_TRANSITION or IDEMPOTENCY_IN_PROGRESS,
+          }
+        "422": { description: IDEMPOTENCY_KEY_REUSED }
+        "503": { description: SIGNING_KEY_NOT_CONFIGURED }
   /templates:
     get:
       tags: [templates]
@@ -1368,6 +1438,13 @@ paths:
           }
 components:
   securitySchemes:
+    signingKey:
+      {
+        type: apiKey,
+        in: header,
+        name: x-signing-key,
+        description: SIGNING_CONTRACT_KEY with at least 32 characters,
+      }
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     PlaybookType:

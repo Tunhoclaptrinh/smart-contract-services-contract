@@ -974,6 +974,57 @@ export class ContractsService {
   async transition(actor: Actor, id: string, input: TransitionDto) {
     const current = await this.visible(actor, id);
     this.authorize(actor, current, input.action);
+    return this.applyTransition(actor, id, input, current);
+  }
+
+  /** The internal signing routes deliberately expose only state and version. */
+  async signingContract(id: string) {
+    const row = await this.signingRow(id);
+    return { id: row.id, state: row.state, version: row.version };
+  }
+
+  async signingTransition(
+    id: string,
+    input: { action: string; version: number },
+  ) {
+    if (input.action !== "ACTIVATE" && input.action !== "UNLOCK")
+      throw new ForbiddenException("SIGNING_ACTION_FORBIDDEN");
+    const current = await this.signingRow(id);
+    const actor: Actor = {
+      id: "service:signing",
+      email: "",
+      displayName: "signing",
+      role: "SYSTEM_ADMIN",
+      organizationId: String(current.organizationId),
+      roleChipOrganization: "",
+      partyId: null,
+      title: "",
+      permissions: [],
+    };
+    const updated = await this.applyTransition(
+      actor,
+      id,
+      {
+        action: input.action,
+        version: input.version,
+      },
+      current,
+    );
+    return { id: updated.id, state: updated.state, version: updated.version };
+  }
+
+  private async signingRow(id: string) {
+    const row = (await this.drafts()).find((item) => item.id === id);
+    if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+    return row;
+  }
+
+  private async applyTransition(
+    actor: Actor,
+    id: string,
+    input: TransitionDto,
+    current: RecordEntity,
+  ) {
     if (!canTransition(String(current.state), input.action))
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)

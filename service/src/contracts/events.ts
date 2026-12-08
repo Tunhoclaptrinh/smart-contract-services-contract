@@ -2,6 +2,7 @@
  * Events contract publishes (packages/contracts/events.json), written to the outbox in the same
  * transaction as the transition that causes them, so a crash never loses one (chassis outbox.ts).
  */
+import type { Member } from "./members";
 import { newEvent, type Actor, type RecordEntity } from "@sc/nest-common";
 
 export const CONTRACT_EVENTS = {
@@ -35,7 +36,11 @@ export function transitionEvents(
         subject,
         organizationId,
         actor,
-        data: { contractId: row.id, partyId: String(row.supplierId) },
+        data: {
+          contractId: row.id,
+          partyId: String(row.supplierId),
+          recipientIds: recipients(row, actor, true),
+        },
       }),
     ];
   // Agreed by both confirmations or sent straight to signing; UNLOCK (from SIGNING) is no news.
@@ -47,8 +52,24 @@ export function transitionEvents(
         subject,
         organizationId,
         actor,
-        data: { contractId: row.id },
+        data: { contractId: row.id, recipientIds: recipients(row, actor) },
       }),
     ];
   return [];
+}
+
+/** Recipients come from stored membership, never from a request body. */
+function recipients(row: RecordEntity, actor: Actor, supplierOnly = false) {
+  return [
+    ...new Set(
+      ((row.members ?? []) as Member[])
+        .filter((member) =>
+          supplierOnly
+            ? member.party === "SUPPLIER"
+            : member.userId !== actor.id,
+        )
+        .map((member) => member.userId)
+        .filter(Boolean),
+    ),
+  ];
 }
