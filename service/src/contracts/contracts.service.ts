@@ -58,6 +58,14 @@ import {
   type UpdateMembersDto,
   type UpdateMilestonesDto,
 } from "./dto";
+import {
+  approvalCovers,
+  termWarnings,
+  unacceptable,
+  type DeviationReview,
+  type TermWarning,
+  type StandardField,
+} from "./standards";
 import { CODES, unprocessable } from "./errors";
 import { upgradeContractMoney } from "./money";
 
@@ -300,6 +308,26 @@ function stored(rows: RecordEntity[], id: string) {
   return row;
 }
 
+/**
+ * Who approves a deviation from the playbook: the legal reviewer, or the controller who handles
+ * exceptions (SoD-1); both on the buyer's side, members of the draft and not its drafter.
+ */
+const DEVIATION_APPROVERS: string[] = ["LEGAL_REVIEWER", "ADMIN_AUDITOR"];
+
+/** A decision made on the unacceptable terms exactly as they stand now. */
+function sameTerms(review: DeviationReview, warnings: TermWarning[]) {
+  const now = unacceptable(warnings);
+  return (
+    now.length === review.terms.length &&
+    now.every((warning) =>
+      review.terms.some(
+        (term) =>
+          term.field === warning.field && term.actual === warning.actual,
+      ),
+    )
+  );
+}
+
 @Injectable()
 export class ContractsService {
   constructor(
@@ -310,7 +338,11 @@ export class ContractsService {
 
   /** POST /contracts: a draft of the caller's company from an active template (BR-A05 checked). */
   async create(actor: Actor, input: CreateContractDto) {
-    await this.templates.catalog.requireActiveType(input.type);
+    await this.templates.catalog.requireActiveType(
+      input.type,
+      "type",
+      actor.organizationId,
+    );
     const template = await this.templates.activeTemplate(
       actor,
       input.templateId,
@@ -361,11 +393,12 @@ export class ContractsService {
       startDate: input.startDate,
       endDate: input.endDate,
     };
-    const problems = termProblems(
-      actor,
-      terms,
-      await this.templates.catalog.approvalTiers(),
+    // The company's tiers as they are now: later edits of them do not move this draft (SAP, Coupa
+    // keep the approval rules a document started with).
+    const approvalTiers = await this.templates.catalog.approvalTiers(
+      actor.organizationId,
     );
+    const problems = termProblems(actor, terms, approvalTiers);
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     // The milestone template the drafter chose, else the template's, else the type's default.
@@ -374,6 +407,7 @@ export class ContractsService {
       input.workflowId,
       undefined,
       typeof template.workflowId === "string" ? template.workflowId : undefined,
+      actor.organizationId,
     );
 
     const now = new Date().toISOString();
@@ -430,6 +464,7 @@ export class ContractsService {
             signerRoles: template.signerRoles,
           },
           workflowTemplate: workflow.id,
+          approvalTiers,
           removedMilestones: [],
           milestones: cutMilestones(
             workflow.stages as Stage[],
@@ -527,11 +562,121 @@ export class ContractsService {
   async get(actor: Actor, id: string) {
     const row = await this.visible(actor, id);
     const ruleSet = await this.contractRuleSet(row);
-    return this.view({
-      ...row,
-      ruleSetId: ruleSet.id,
-      ruleSetVersion: ruleSet.version,
-    });
+    return {
+      ...this.view({
+        ...row,
+        ruleSetId: ruleSet.id,
+        ruleSetVersion: ruleSet.version,
+      }),
+      // The buyer's playbook, its approval and tiers are internal: only the buyer's people see them.
+      ...(partyOf(actor, row) === "BUYER" && (await this.buyerView(row))),
+    };
+  }
+
+  /** What only the buyer sees: the terms short of its playbook, their approval, its tiers. */
+  private async buyerView(row: RecordEntity) {
+    const warnings = await this.playbook(row);
+    const reviews = (row.deviationReviews ?? []) as DeviationReview[];
+    const latest = reviews.at(-1) ?? null;
+    return {
+      termWarnings: warnings,
+      // A legal reviewer must approve the terms beyond the fallback before signature.
+      deviationRequired: unacceptable(warnings).length > 0,
+      // The latest decision; `current`: it was made on the terms as they stand now.
+      deviationReview: latest && {
+        ...latest,
+        current: sameTerms(latest, warnings),
+      },
+      // Every decision, oldest first, for the contract's history.
+      deviationReviews: reviews,
+      approvalTiers: (row.approvalTiers ?? null) as ApprovalTier[] | null,
+    };
+  }
+
+  /** The draft's terms against its buyer's playbook, as it is now (Ironclad re-checks live). */
+  private async playbook(row: RecordEntity) {
+    return termWarnings(
+      row as Partial<Record<StandardField, string | number | null>>,
+      await this.templates.catalog.termStandards(
+        String(row.organizationId),
+        String(row.type),
+      ),
+    );
+  }
+
+  /** The tiers the draft started with; a draft from before they were kept uses the company's. */
+  private async tiersOf(row: RecordEntity): Promise<ApprovalTier[]> {
+    return Array.isArray(row.approvalTiers)
+      ? (row.approvalTiers as ApprovalTier[])
+      : this.templates.catalog.approvalTiers(String(row.organizationId));
+  }
+
+  /**
+   * POST /contracts/{id}/deviation-review: a legal reviewer (or the controller, who handles
+   * exceptions under SoD-1) of the buyer approves the terms beyond the company's fallback, so the
+   * draft may go to signature, or rejects them with a reason for the drafter (Ironclad: a playbook
+   * deviation routes to legal). Not the draft's own drafter (segregation of duties); a term changed
+   * afterwards needs a new decision. Every decision is kept for the contract's history.
+   */
+  async reviewDeviation(
+    actor: Actor,
+    id: string,
+    input: { version: number; decision: "APPROVE" | "REJECT"; note?: string },
+  ) {
+    const current = await this.visible(actor, id);
+    if (
+      partyOf(actor, current) !== "BUYER" ||
+      !DEVIATION_APPROVERS.includes(actor.role)
+    )
+      throw new ForbiddenException(CODES.FORBIDDEN);
+    if (current.createdBy === actor.id)
+      throw new ForbiddenException(CODES.DEVIATION_SELF_APPROVAL);
+    if (!canTransition(String(current.state), "SEND_TO_SIGN"))
+      throw new ConflictException(CODES.INVALID_TRANSITION);
+    if (current.version !== input.version)
+      throw new ConflictException(CODES.VERSION_CONFLICT);
+    const note = input.note?.trim() || null;
+    if (input.decision === "REJECT" && !note)
+      throw unprocessable({ note: CODES.REASON_REQUIRED });
+    const terms = unacceptable(await this.playbook(current)).map(
+      ({ field, actual }) => ({ field, actual }),
+    );
+    if (!terms.length) throw new ConflictException(CODES.NO_DEVIATION);
+    const review: DeviationReview = {
+      decision: input.decision === "APPROVE" ? "APPROVED" : "REJECTED",
+      userId: actor.id,
+      name: actor.displayName,
+      role: actor.role,
+      at: new Date().toISOString(),
+      note,
+      terms,
+    };
+    await this.repo.transact(
+      [CONTRACT_DRAFTS],
+      (tables) => {
+        const row = stored(tables[CONTRACT_DRAFTS], id);
+        if (!row || row.version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          deviationReviews: [
+            ...((row.deviationReviews ?? []) as DeviationReview[]),
+            review,
+          ],
+          version: row.version + 1,
+          updatedAt: review.at,
+        });
+        return row;
+      },
+      (row) => [
+        this.base.auditRecord(
+          `${review.decision === "APPROVED" ? "APPROVE" : "REJECT"}_DEVIATION`,
+          CONTRACT_DRAFTS,
+          row.id,
+          actor,
+        ),
+      ],
+    );
+    return this.get(actor, id);
   }
 
   /**
@@ -561,7 +706,11 @@ export class ContractsService {
     const typeChanged =
       changes.type !== undefined && changes.type !== current.type;
     if (typeChanged)
-      await this.templates.catalog.requireActiveType(changes.type!);
+      await this.templates.catalog.requireActiveType(
+        changes.type!,
+        "type",
+        String(current.organizationId),
+      );
     const terms: Record<string, unknown> = { ...current, ...changes };
     // Another template: checked like a new draft's (active, the version read), copied again below.
     const switching =
@@ -589,11 +738,7 @@ export class ContractsService {
           )
         : await this.contractRuleSet(current);
     if (!ruleSet) throw unprocessable({ ruleSetId: "INVALID_OPTION" });
-    const problems = termProblems(
-      actor,
-      terms,
-      await this.templates.catalog.approvalTiers(),
-    );
+    const problems = termProblems(actor, terms, await this.tiersOf(current));
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const recut =
@@ -614,6 +759,8 @@ export class ContractsService {
           current.workflowTemplate
             ? String(current.workflowTemplate)
             : undefined,
+          undefined,
+          String(current.organizationId),
         )
       : undefined;
 
@@ -691,7 +838,11 @@ export class ContractsService {
       current.ruleSetId ??
         (current.templateSnapshot as { ruleSetId?: string })?.ruleSetId,
     );
-    const types = await this.templates.catalog.milestoneTypes(ruleSetId);
+    const types = await this.templates.catalog.milestoneTypes(
+      ruleSetId,
+      false,
+      String(current.organizationId),
+    );
     const defaults = (type: string) => {
       const row = types.find((item) => item.type === type);
       return row
@@ -832,7 +983,12 @@ export class ContractsService {
       current,
       input,
       await this.templates.catalog.sideOf(),
-      await this.templates.catalog.approvalTiers(),
+      await this.tiersOf(current),
+      input.action === "SEND_TO_SIGN" &&
+        !approvalCovers(
+          ((current.deviationReviews ?? []) as DeviationReview[]).at(-1),
+          await this.playbook(current),
+        ),
     );
 
     // The outbox is written in the same transaction: the event exists if and only if the step does.
@@ -989,6 +1145,8 @@ export class ContractsService {
     input: TransitionDto,
     sideOf: SideOf,
     approvalTiers: ApprovalTier[],
+    /** Terms beyond the company's fallback that no legal reviewer approved. */
+    deviationUnapproved = false,
   ): (row: RecordEntity) => Record<string, unknown> {
     const reason = input.reason?.trim() || null;
     switch (input.action) {
@@ -1018,6 +1176,8 @@ export class ContractsService {
           if (!(current.supplierName as string | undefined)?.trim())
             problems.supplierName = "REQUIRED";
           if (!buyerName) problems.buyerName = "REQUIRED";
+          if (deviationUnapproved)
+            problems.deviationApproval = CODES.DEVIATION_APPROVAL_REQUIRED;
         }
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review

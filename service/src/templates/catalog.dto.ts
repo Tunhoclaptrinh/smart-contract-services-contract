@@ -18,6 +18,7 @@ import {
 } from "class-validator";
 import { Transform, Type } from "class-transformer";
 import { APPROVAL_POLICIES } from "../contracts/dto";
+import { STANDARD_FIELD_NAMES } from "../contracts/standards";
 
 /**
  * On an edit, a field left out is kept; one sent must hold a value. `@IsOptional()` lets `null`
@@ -221,6 +222,8 @@ export class CreateWorkflowDto {
   @Type(() => StageDto)
   stages!: StageDto[];
   @IsOptional() @IsBoolean() active?: boolean;
+  /** The shared workflow a company copied this one from, to adapt it as its own. */
+  @IsOptional() @IsString() @Matches(WORKFLOW_ID) copiedFrom?: string;
 }
 
 /** PATCH /templates/workflows/{id}: its type and rule set never change. */
@@ -260,5 +263,29 @@ export class SetApprovalTiersDto {
   @ValidateNested({ each: true })
   @Type(() => ApprovalTierDto)
   tiers!: ApprovalTierDto[];
-  @IsInt() @Min(1) version!: number;
+  /** The version read; 0 when the company had none of its own and is setting it now. */
+  @IsInt() @Min(0) version!: number;
+}
+
+/** One position of the playbook: a percent with up to two decimals, or whole days. */
+export class TermStandardDto {
+  @IsIn(STANDARD_FIELD_NAMES) field!: (typeof STANDARD_FIELD_NAMES)[number];
+  @IsString() @Matches(/^\d{1,5}(?:\.\d{1,2})?$/) standard!: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,5}(?:\.\d{1,2})?$/)
+  fallback?: string | null;
+  /** Guidance shown to the drafter beside the term. */
+  @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+}
+
+/** PUT /templates/term-standards: the whole playbook; a term left out is not compared. */
+export class SetTermStandardsDto {
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => TermStandardDto)
+  standards!: TermStandardDto[];
+  /** The version read; 0 when the company had none of its own and is setting it now. */
+  @IsInt() @Min(0) version!: number;
 }

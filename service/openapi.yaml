@@ -162,7 +162,9 @@ paths:
       summary: Contract types (name, rule set, default milestone template)
       description: >
         The kinds of contract a draft may be, managed as data. Any signed-in user reads the
-        active ones; `includeInactive=true` is for the administration (`contract-templates:update`).
+        active ones their company may use: the shared ones and its own (`organizationId`, added by
+        its ORG_ADMIN on a platform rule set, as milestone types and workflows are);
+        `includeInactive=true` is for the administration (`contract-templates:update`).
       parameters:
         - { name: includeInactive, in: query, schema: { type: boolean } }
       responses:
@@ -281,17 +283,22 @@ paths:
   /templates/approval-tiers:
     get:
       tags: [templates]
-      summary: Approval tiers by contract value (any signed-in user)
+      summary: Approval tiers by contract value of the caller's company (any signed-in user)
       description: >
         Which approval policies a contract may choose by its value: the tier with the highest
-        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against it
-        (422 APPROVAL_POLICY_TOO_WEAK). Before any edit: every policy up to 1,000,000,000 VND,
-        DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
+        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against the
+        buyer company's tiers (422 APPROVAL_POLICY_TOO_WEAK). A company's people read its own
+        tiers; while it has none (`inherited`, `version` 0) it follows the platform's, sent as
+        `default`. The platform's staff read and edit the platform's (`id` DEFAULT). Before any
+        edit: every policy up to 1,000,000,000 VND, DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
       responses:
         "200": { $ref: "#/components/responses/ApprovalTiers" }
     put:
       tags: [templates]
-      summary: Replace the approval tiers at the version read (contract-templates:update)
+      summary: Replace the caller's approval tiers at the version read (contract-templates:update)
+      description: >
+        A company's administrator (ORG_ADMIN) sets its company's, sending version 0 the first
+        time; the system administrator the platform's.
       requestBody:
         required: true
         content:
@@ -305,7 +312,7 @@ paths:
                   minItems: 1
                   maxItems: 6
                   items: { $ref: "#/components/schemas/ApprovalTier" }
-                version: { type: integer, minimum: 1 }
+                version: { type: integer, minimum: 0 }
       responses:
         "200": { $ref: "#/components/responses/ApprovalTiers" }
         "400": { $ref: "#/components/responses/Invalid" }
@@ -320,12 +327,95 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "TIER_ZERO_MISSING (at tiers: no tier at 0), TIER_DUPLICATE (two tiers at one value), TIER_LOOSER_THAN_BELOW (at tiers.{i}.policies: a higher value allows a policy a lower one refuses)",
           }
+    delete:
+      tags: [templates]
+      summary: The company follows the platform's approval tiers again (contract-templates:update)
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SETTINGS_IS_DEFAULT (the platform's own tiers)",
+          }
   /templates/approval-tiers/history:
     get:
       tags: [templates]
-      summary: History of the approval tiers (who changed them, when, before and after)
+      summary: History of the caller's approval tiers (who changed them, when, before and after)
       description: >
         `contract-templates:update`. Read from the sealed audit log, newest first.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /templates/term-standards:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
+    get:
+      tags: [templates]
+      summary: The caller's company playbook of standard terms (contract-templates:read)
+      description: >
+        For each term a standard position and an optional fallback, from the buyer's side
+        (penaltyRatePct, maxPenaltyPct, paymentTermDays: at least; graceDays: at most). A draft
+        term that misses the standard needs review, one beyond the fallback is unacceptable
+        (`termWarnings` on GET /contracts/{id}, the buyer's people only). Flagged, never refused.
+        Inherited from the platform while the company has none (`version` 0). With `type`, one
+        contract type's playbook (Ironclad keeps one per contract type); a draft is compared
+        with the playbook of its type.
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION (at type)",
+          }
+    put:
+      tags: [templates]
+      summary: Replace the caller's playbook at the version read (contract-templates:update)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [standards, version]
+              properties:
+                standards:
+                  type: array
+                  maxItems: 4
+                  items: { $ref: "#/components/schemas/TermStandard" }
+                version: { type: integer, minimum: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION (at type), TERM_DUPLICATE (at standards: one term twice), TERM_FALLBACK_STRICTER (at standards.{i}.fallback: stricter than its standard)",
+          }
+    delete:
+      tags: [templates]
+      summary: The company follows the platform's playbook again (contract-templates:update)
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SETTINGS_IS_DEFAULT (the platform's general playbook)",
+          }
+  /templates/term-standards/history:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
+    get:
+      tags: [templates]
+      summary: History of the caller's playbook
       responses:
         "200": { $ref: "#/components/responses/History" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -524,8 +614,9 @@ paths:
       tags: [templates]
       summary: Add a document type (milestone-templates:create)
       description: >
-        Execution (TV3) and decision (TV5) must know the code before a milestone asking for it can
-        be released; the contract package carries only the code.
+        Execution (TV4) and decision (TV5) must know the code before a milestone asking for it can
+        be released; the contract package carries only the code. The platform's staff only: a
+        company picks document types but adds none (403 EVIDENCE_TYPES_PLATFORM_ONLY).
       requestBody:
         required: true
         content:
@@ -616,6 +707,9 @@ paths:
       tags: [templates]
       summary: Add a milestone template of a type (milestone-templates:create)
       description: >
+        The platform's staff add a shared one; a company's administrator (ORG_ADMIN) one of its
+        own, of a type it may use, optionally `copiedFrom` a shared workflow of that type. Other
+        companies never see it; only its owner changes or deletes it (404 otherwise).
         Stages numbered 1..n, shares totalling 100.00, due offsets that never go back, documents
         from the catalogue, milestone types the type's rule set scores; the rule set is the type's.
       requestBody:
@@ -1080,6 +1174,50 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "EXECUTOR_MISSING (BR-A06: a milestone without executor), EVENT_WRONG_SIDE (BR-A06: a document of the other party), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a person twice, a duty on an unknown milestone or twice, the caller left out)",
           }
+  /contracts/{id}/deviation-review:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    post:
+      tags: [review]
+      summary: A legal reviewer approves or rejects the terms beyond the company's playbook
+      description: >
+        Ironclad's playbook routing: terms beyond the buyer's fallback (`termWarnings` with
+        UNACCEPTABLE) need a legal reviewer before signature. The caller is a LEGAL_REVIEWER of the
+        buyer (or an ADMIN_AUDITOR, who handles exceptions under SoD-1) and a member of the draft,
+        not its drafter; the draft is one SEND_TO_SIGN may move. APPROVE records the terms as they
+        stand (a term changed later needs approving again); REJECT needs a `note` saying why and
+        keeps the draft from signature until approved. Every decision is kept
+        (`deviationReviews`) and shown in the contract's history. Raises `version`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, decision]
+              properties:
+                version: { type: integer, minimum: 1 }
+                decision: { type: string, enum: [APPROVE, REJECT] }
+                note: { type: string, maxLength: 500 }
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (not a legal reviewer or controller of the buyer), DEVIATION_SELF_APPROVAL (the drafter)",
+          }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT, INVALID_TRANSITION (not a draft), NO_DEVIATION (nothing beyond the fallback)",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "REASON_REQUIRED (at note: a rejection without a reason)",
+          }
   /contracts/{id}/transitions:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -1091,7 +1229,9 @@ paths:
         §5.1):
         SEND_TO_SIGN DRAFT|CHANGES_REQUESTED → AGREED (buyer; the same checks as SUBMIT_REVIEW,
         and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
-        CONFIRM records it; the buyer's name comes from the caller's token; no review round, as
+        CONFIRM records it; 422 DEVIATION_APPROVAL_REQUIRED at `deviationApproval` when a term
+        is beyond the buyer's playbook fallback and no legal reviewer approved it (POST
+        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round, as
         CodeCash; the supplier sees the contract and signs or refuses at
         their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
         hidden from the supplier again);
@@ -1230,6 +1370,16 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
+    PlaybookType:
+      name: type
+      in: query
+      required: false
+      description: >
+        A contract type code: the playbook of that type (row `<owner>:<type>`), which falls back
+        to the company's general one, then the platform's for the type, then the platform's.
+        Omit for the general playbook. 422 INVALID_OPTION at `type` for a type the company does
+        not use.
+      schema: { type: string }
     ContractId:
       name: id
       in: path
@@ -1613,6 +1763,61 @@ components:
         code: { type: string }
         origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
         updatedAt: { type: string, format: date-time }
+    TermStandard:
+      type: object
+      required: [field, standard]
+      properties:
+        field:
+          enum: [penaltyRatePct, maxPenaltyPct, graceDays, paymentTermDays]
+        standard:
+          type: string
+          pattern: "^\\d{1,5}(\\.\\d{1,2})?$"
+          description: The standard position (a percent, or whole days)
+        fallback:
+          type: [string, "null"]
+          description: The weakest position still accepted after review; null for none
+        note:
+          type: [string, "null"]
+          maxLength: 300
+          description: Guidance shown to the drafter beside the term
+    TermWarning:
+      type: object
+      properties:
+        field:
+          enum: [penaltyRatePct, maxPenaltyPct, graceDays, paymentTermDays]
+        verdict:
+          enum: [REVIEW, UNACCEPTABLE]
+          description: REVIEW between the fallback and the standard, UNACCEPTABLE beyond the fallback
+        actual: { type: string }
+        op: { enum: [MIN, MAX] }
+        standard: { type: string }
+        fallback: { type: [string, "null"] }
+        note:
+          {
+            type: string,
+            description: "the playbook's guidance, when it has some",
+          }
+    DeviationReview:
+      type: object
+      description: >
+        A legal reviewer's decision on the terms beyond the buyer's fallback, with the terms as
+        they stood; on the latest, `current` is false once a term changed (review again)
+      properties:
+        decision: { type: string, enum: [APPROVED, REJECTED] }
+        userId: { type: string }
+        name: { type: string }
+        role: { type: string }
+        at: { type: string, format: date-time }
+        note:
+          { type: [string, "null"], description: "required for a rejection" }
+        terms:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              actual: { type: string }
+        current: { type: boolean }
     ApprovalTier:
       type: object
       required: [aboveVnd, policies]
@@ -2321,6 +2526,38 @@ components:
           properties:
             ruleSetId: { type: string }
             ruleSetVersion: { type: string, readOnly: true }
+            termWarnings:
+              type: array
+              readOnly: true
+              description: >
+                Terms that miss the buyer company's playbook (GET /templates/term-standards); sent
+                to the buyer's people only, absent for the supplier's
+              items: { $ref: "#/components/schemas/TermWarning" }
+            deviationRequired:
+              type: boolean
+              readOnly: true
+              description: >
+                Buyer only: some term is beyond the fallback, so a legal reviewer must approve
+                before SEND_TO_SIGN
+            deviationReview:
+              readOnly: true
+              description: Buyer only; the latest decision, null until reviewed
+              oneOf:
+                - { $ref: "#/components/schemas/DeviationReview" }
+                - { type: "null" }
+            deviationReviews:
+              type: array
+              readOnly: true
+              description: Buyer only; every decision, oldest first
+              items: { $ref: "#/components/schemas/DeviationReview" }
+            approvalTiers:
+              type: [array, "null"]
+              readOnly: true
+              description: >
+                Buyer only: the company's approval tiers as they were when the draft was created;
+                edits and transitions are checked against them (null for an older draft, which
+                follows the company's current tiers)
+              items: { $ref: "#/components/schemas/ApprovalTier" }
             buyerName: { type: [string, "null"], readOnly: true }
             supplierName: { type: [string, "null"] }
             packageMetadata: { $ref: "#/components/schemas/PackageMetadata" }
@@ -2417,13 +2654,53 @@ components:
               - properties:
                   data:
                     type: object
-                    required: [id, version, tiers]
+                    required: [id, version, tiers, inherited]
                     properties:
-                      id: { type: string, example: DEFAULT }
-                      version: { type: integer }
+                      id:
+                        type: string
+                        example: DEFAULT
+                        description: DEFAULT for the platform, else the company's id
+                      version:
+                        type: integer
+                        description: 0 while the company follows the platform's
+                      inherited: { type: boolean }
+                      default:
+                        type: array
+                        description: The platform's tiers (a company's read only)
+                        items: { $ref: "#/components/schemas/ApprovalTier" }
                       tiers:
                         type: array
                         items: { $ref: "#/components/schemas/ApprovalTier" }
+                      updatedAt:
+                        { type: string, format: date-time, nullable: true }
+    TermStandards:
+      description: The caller's playbook of standard terms
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  data:
+                    type: object
+                    required: [id, version, standards, inherited]
+                    properties:
+                      id: { type: string }
+                      version: { type: integer }
+                      inherited: { type: boolean }
+                      type:
+                        type: [string, "null"]
+                        description: the contract type read, null for the general playbook
+                      customTypes:
+                        type: array
+                        items: { type: string }
+                        description: the types the caller's company (or the platform) set a playbook of their own for
+                      standards:
+                        type: array
+                        items: { $ref: "#/components/schemas/TermStandard" }
+                      default:
+                        type: array
+                        items: { $ref: "#/components/schemas/TermStandard" }
                       updatedAt:
                         { type: string, format: date-time, nullable: true }
     History:

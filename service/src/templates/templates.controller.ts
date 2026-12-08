@@ -19,7 +19,7 @@ import {
 } from "@sc/nest-common";
 import { CODES } from "../contracts/errors";
 import { CreateTemplateDto, ListTemplatesDto, UpdateTemplateDto } from "./dto";
-import { SetApprovalTiersDto } from "./catalog.dto";
+import { SetApprovalTiersDto, SetTermStandardsDto } from "./catalog.dto";
 import { TemplatesService } from "./templates.service";
 
 /**
@@ -45,11 +45,13 @@ export class TemplatesController {
     return this.templates.create(actor, body);
   }
 
-  // Approval tiers by contract value: read by drafting (any signed-in user), set by the system
-  // administrator. Declared before ":id/history" so "approval-tiers" is never read as a template id.
+  // A company's settings, read by its drafting and set by its administrator (ORG_ADMIN), the
+  // platform's default by the system administrator (`settingsOwner`): approval tiers by contract
+  // value and the playbook of standard terms. Declared before ":id" so their paths are never read
+  // as a template id.
   @Get("approval-tiers")
-  approvalTiers() {
-    return this.templates.catalog.getApprovalTiers();
+  approvalTiers(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.getApprovalTiers(actor);
   }
 
   @Put("approval-tiers")
@@ -61,10 +63,59 @@ export class TemplatesController {
     return this.templates.catalog.setApprovalTiers(actor, body);
   }
 
+  @Delete("approval-tiers")
+  @RequirePermission("contract-templates:update")
+  resetApprovalTiers(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.resetApprovalTiers(actor);
+  }
+
   @Get("approval-tiers/history")
   @RequirePermission("contract-templates:update")
-  approvalTierHistory() {
-    return this.templates.catalog.history("approval-tiers", "DEFAULT");
+  approvalTierHistory(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.settingsHistory("approval-tiers", actor);
+  }
+
+  // `?type=` reads or sets the playbook of one contract type (else the company's general one).
+  @Get("term-standards")
+  @RequirePermission("contract-templates:read")
+  termStandards(@CurrentUser() actor: Actor, @Query("type") type?: string) {
+    return this.templates.catalog.getTermStandards(actor, type || undefined);
+  }
+
+  @Put("term-standards")
+  @RequirePermission("contract-templates:update")
+  setTermStandards(
+    @CurrentUser() actor: Actor,
+    @Body() body: SetTermStandardsDto,
+    @Query("type") type?: string,
+  ) {
+    return this.templates.catalog.setTermStandards(
+      actor,
+      body,
+      type || undefined,
+    );
+  }
+
+  @Delete("term-standards")
+  @RequirePermission("contract-templates:update")
+  resetTermStandards(
+    @CurrentUser() actor: Actor,
+    @Query("type") type?: string,
+  ) {
+    return this.templates.catalog.resetTermStandards(actor, type || undefined);
+  }
+
+  @Get("term-standards/history")
+  @RequirePermission("contract-templates:update")
+  termStandardHistory(
+    @CurrentUser() actor: Actor,
+    @Query("type") type?: string,
+  ) {
+    return this.templates.catalog.settingsHistory(
+      "term-standards",
+      actor,
+      type || undefined,
+    );
   }
 
   @Delete(":id")
@@ -76,8 +127,8 @@ export class TemplatesController {
 
   @Get(":id/history")
   @RequirePermission("contract-templates:update")
-  history(@Param("id") id: string) {
-    return this.templates.history(id);
+  history(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.templates.history(actor, id);
   }
 
   @Patch(":id")

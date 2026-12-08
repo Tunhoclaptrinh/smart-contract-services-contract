@@ -10,6 +10,10 @@ export const CODES = {
   PENALTY_CAP: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   TEMPLATE_UNAVAILABLE: "CONTRACT_TEMPLATE_UNAVAILABLE",
   VERSION_CONFLICT: "VERSION_CONFLICT",
+  /** The platform's default settings cannot go back to a default: they are it. */
+  SETTINGS_IS_DEFAULT: "SETTINGS_IS_DEFAULT",
+  /** Document types are the platform's: execution and decision must handle each one. */
+  EVIDENCE_TYPES_PLATFORM_ONLY: "EVIDENCE_TYPES_PLATFORM_ONLY",
   LOCKED: "CONTRACT_LOCKED",
   NOT_FOUND: "RECORD_NOT_FOUND",
   SIGNER_COUNT: "SIGNER_COUNT",
@@ -19,6 +23,12 @@ export const CODES = {
   WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
   /** BR-A02: the action is not open from the contract's state. */
   INVALID_TRANSITION: "INVALID_TRANSITION",
+  /** SEND_TO_SIGN with terms beyond the company's fallback and no legal reviewer's approval. */
+  DEVIATION_APPROVAL_REQUIRED: "DEVIATION_APPROVAL_REQUIRED",
+  /** Nothing to approve: no term is beyond the company's fallback. */
+  NO_DEVIATION: "NO_DEVIATION",
+  /** The drafter of a contract may not approve its own deviations (segregation of duties). */
+  DEVIATION_SELF_APPROVAL: "DEVIATION_SELF_APPROVAL",
   /** The caller's party or role may not take the action (same code as the chassis' guard). */
   FORBIDDEN: "PERMISSION_DENIED",
   /** REQUEST_CHANGES without saying what to change. */

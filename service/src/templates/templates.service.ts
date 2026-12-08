@@ -12,7 +12,7 @@ import {
   contractTemplateSeeds,
 } from "./seed";
 import { configuredRuleSet, upgradeTemplateRuleSet } from "./rule-sets";
-import { CatalogService, workflowView } from "./catalog";
+import { assertOwns, CatalogService, workflowView } from "./catalog";
 import type { CreateTemplateDto, UpdateTemplateDto } from "./dto";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { CODES, unprocessable } from "../contracts/errors";
@@ -172,7 +172,11 @@ export class TemplatesService {
    * The rule set a template of this type follows: the one asked for if a workflow or template of
    * the type is configured with it, else the type's standard one. Its version is pinned here.
    */
-  private async ruleSetOf(contractType: string, requestedId?: string) {
+  private async ruleSetOf(
+    contractType: string,
+    requestedId?: string,
+    organizationId?: string,
+  ) {
     const [templates, workflows] = await Promise.all([
       this.repo.list(CONTRACT_TEMPLATES),
       this.repo.list(MILESTONE_TEMPLATES),
@@ -180,6 +184,7 @@ export class TemplatesService {
     const type = await this.catalog.requireActiveType(
       contractType,
       "contractType",
+      organizationId,
     );
     const candidates = [
       configuredRuleSet(type),
@@ -207,11 +212,16 @@ export class TemplatesService {
    */
   async create(actor: Actor, input: CreateTemplateDto) {
     this.checkCap(input.contractType, input.maxPenaltyPct);
-    const ruleSet = await this.ruleSetOf(input.contractType, input.ruleSetId);
+    const ruleSet = await this.ruleSetOf(
+      input.contractType,
+      input.ruleSetId,
+      actor.organizationId,
+    );
     if (input.workflowId)
       await this.catalog.requireTemplateWorkflow(
         input.contractType,
         input.workflowId,
+        actor.organizationId,
       );
     const now = new Date().toISOString();
     const row: RecordEntity = {
@@ -221,7 +231,8 @@ export class TemplatesService {
       createdAt: now,
       updatedAt: now,
       createdBy: actor.id,
-      organizationId: PLATFORM_ORG,
+      // The platform's staff add a shared template, a company's administrator one of its own.
+      organizationId: actor.organizationId,
       origin: "APP",
       name: input.name,
       description: input.description ?? "",
@@ -258,9 +269,11 @@ export class TemplatesService {
    * GET /templates/{id}/history (`contract-templates:update`): who changed the template and when,
    * with the fields each write changed; 404 NOT_FOUND for a template that does not exist.
    */
-  async history(id: string) {
+  async history(actor: Actor, id: string) {
     if (
-      !(await this.repo.list(CONTRACT_TEMPLATES)).some((row) => row.id === id)
+      !(await this.repo.list(CONTRACT_TEMPLATES)).some(
+        (row) => row.id === id && visibleTo(actor)(row),
+      )
     )
       throw new NotFoundException(CODES.NOT_FOUND);
     return historyOf(this.repo, CONTRACT_TEMPLATES, id);
@@ -275,8 +288,10 @@ export class TemplatesService {
       this.repo.list(CONTRACT_TEMPLATES),
       this.repo.list(DRAFTS),
     ]);
-    const row = rows.find((item) => item.id === id);
-    if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+    const row = assertOwns(
+      actor,
+      rows.find((item) => item.id === id),
+    );
     assertDeletable(
       row,
       drafts.some((d) => d.templateId === id),
@@ -298,10 +313,10 @@ export class TemplatesService {
       Object.entries(sent).filter(([, value]) => value !== undefined),
     ) as Omit<UpdateTemplateDto, "version">;
     let saved: RecordEntity | undefined;
-    const current = (await this.repo.list(CONTRACT_TEMPLATES)).find(
-      (row) => row.id === id && row.organizationId === PLATFORM_ORG,
+    const current = assertOwns(
+      actor,
+      (await this.repo.list(CONTRACT_TEMPLATES)).find((row) => row.id === id),
     );
-    if (!current) throw new NotFoundException(CODES.NOT_FOUND);
     const contractType = String(changes.contractType ?? current.contractType);
     this.checkCap(
       contractType,
@@ -313,6 +328,7 @@ export class TemplatesService {
             contractType,
             changes.ruleSetId ??
               (changes.contractType ? undefined : String(current.ruleSetId)),
+            actor.organizationId,
           )
         : undefined;
     // The milestone template belongs to the type: one sent is checked against it; a new type
@@ -321,6 +337,7 @@ export class TemplatesService {
       await this.catalog.requireTemplateWorkflow(
         contractType,
         changes.workflowId,
+        actor.organizationId,
       );
     const workflowId =
       changes.workflowId !== undefined

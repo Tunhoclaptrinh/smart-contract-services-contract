@@ -31,7 +31,7 @@ export class SamplesController {
     @Res() res: PdfResponse,
   ) {
     const milestones: SampleMilestone[] =
-      body.milestones ?? (await this.cut(body));
+      body.milestones ?? (await this.cut(body, actor.organizationId));
     const pdf = await renderSamplePdf({
       ...body,
       language: body.language ?? "vi",
@@ -50,12 +50,21 @@ export class SamplesController {
   }
 
   /** The milestones a new draft of the type gets; none while the type, value or period is missing. */
-  private async cut(body: SampleDto): Promise<SampleMilestone[]> {
+  private async cut(
+    body: SampleDto,
+    organizationId: string,
+  ): Promise<SampleMilestone[]> {
     if (!body.type) return [];
-    const type = await this.catalog.type(body.type);
+    const type = await this.catalog.type(body.type, organizationId);
     if (!type || type.active === false) return [];
     const workflow = await this.catalog
-      .workflowFor(body.type, body.workflowId)
+      .workflowFor(
+        body.type,
+        body.workflowId,
+        undefined,
+        undefined,
+        organizationId,
+      )
       .catch(() => undefined);
     if (!workflow) return [];
     const stages = workflow.stages as Stage[];
