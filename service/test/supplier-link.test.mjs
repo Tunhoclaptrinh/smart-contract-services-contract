@@ -54,14 +54,15 @@ const registered = (data, source = "identity") =>
     organizationId: data.organizationId,
     data: { kind: "SUPPLIER", ...data },
   });
-const problemsOf = async (promise) => {
+const refusalOf = async (promise) => {
   const error = await promise.then(
     () => assert.fail("expected 422"),
     (e) => e,
   );
   assert.equal(error.getStatus(), 422);
-  return error.getResponse().errors;
+  return error.getResponse();
 };
+const problemsOf = async (promise) => (await refusalOf(promise)).errors;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "contract-supplier-link-"));
@@ -123,9 +124,11 @@ test("a supplier company given wins over a pending one", async () => {
 test("review and signing are refused until the supplier has an account", async () => {
   const created = await contracts.create(owner, input());
   for (const action of ["SEND_TO_SIGN", "SUBMIT_REVIEW"]) {
-    const errors = await problemsOf(
+    const { message, errors } = await refusalOf(
       contracts.transition(owner, created.id, { action, version: 1 }),
     );
+    // It leads the other problems: no edit of the draft fixes it.
+    assert.equal(message, "SUPPLIER_NOT_REGISTERED", action);
     assert.ok(
       errors.some(
         (e) => e.field === "supplierId" && e.code === "SUPPLIER_NOT_REGISTERED",
