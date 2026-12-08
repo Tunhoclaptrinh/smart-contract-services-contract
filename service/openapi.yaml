@@ -958,7 +958,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company), APPROVAL_POLICY_TOO_WEAK (at approvalPolicy: a policy the value's approval tier does not allow, GET /templates/approval-tiers); every problem listed in errors[]",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company), REQUIRED at supplierId (neither supplierId nor pendingSupplier), APPROVAL_POLICY_TOO_WEAK (at approvalPolicy: a policy the value's approval tier does not allow, GET /templates/approval-tiers); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -1112,7 +1112,7 @@ paths:
         exists; without `type` the reader recognises the type from the active ones and types the
         milestones from that type's rule set; without `valueVnd`, `startDate`, `endDate` in the request,
         the contract's own value converts amounts to shares and its own period bounds the deadlines.
-        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4o-mini`), else
+        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4.1`), else
         `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
       requestBody:
         required: true
@@ -1341,6 +1341,8 @@ paths:
         One table of allowed (state, action) pairs, shared with the web (PHAN_TICH_THIET_KE.md
         §5.1):
         SEND_TO_SIGN DRAFT|CHANGES_REQUESTED → AGREED (buyer; the same checks as SUBMIT_REVIEW,
+        and 422 SUPPLIER_NOT_REGISTERED at `supplierId` (also on SUBMIT_REVIEW) while the supplier
+        has no account (`pendingSupplier`),
         and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
         CONFIRM records it; 422 DEVIATION_APPROVAL_REQUIRED at `deviationApproval` when a term
         is beyond the buyer's playbook fallback and no legal reviewer approved it (POST
@@ -2129,7 +2131,20 @@ components:
         title: { type: string, minLength: 1, maxLength: 250 }
         type: { $ref: "#/components/schemas/ContractType" }
         supplierId:
-          { type: string, maxLength: 60, description: "supplier organization" }
+          {
+            type: string,
+            maxLength: 60,
+            description: "supplier organization; on PATCH, picking one drops `pendingSupplier`",
+          }
+        pendingSupplier:
+          allOf:
+            - $ref: "#/components/schemas/PendingSupplier"
+          description: >
+            A supplier with no account yet, as the contract names it (POST: instead of
+            `supplierId`; PATCH: replaces the supplier organization, `supplierName` becomes its
+            name). The draft cannot be sent to review or signing until a company with the same tax
+            code registers (event `organization.registered` from identity links it) or the drafter
+            picks one (422 SUPPLIER_NOT_REGISTERED at `supplierId`).
         reviewerId:
           { type: string, maxLength: 60, description: "buyer legal reviewer" }
         valueVnd: { $ref: "#/components/schemas/Vnd" }
@@ -2178,11 +2193,11 @@ components:
               templateVersion,
               title,
               type,
-              supplierId,
               valueVnd,
               startDate,
               endDate,
             ]
+          description: "`supplierId` or `pendingSupplier` (neither: 422 REQUIRED at `supplierId`; both: the organization wins)"
           properties:
             templateId: { type: string, example: BUYER_FIRST }
             templateVersion:
@@ -2409,6 +2424,17 @@ components:
         party: { $ref: "#/components/schemas/Party" }
         text: { type: string }
         createdAt: { type: string, format: date-time }
+    PendingSupplier:
+      type: object
+      required: [name, taxCode]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 250 }
+        taxCode:
+          {
+            type: string,
+            pattern: "^[0-9]{10}(-[0-9]{3})?$",
+            description: "mã số thuế; drafts are linked by its digits",
+          }
     ContractSummary:
       type: object
       properties:
@@ -2418,7 +2444,15 @@ components:
         state: { $ref: "#/components/schemas/ContractState" }
         type: { $ref: "#/components/schemas/ContractType" }
         organizationId: { type: string, description: "buyer" }
-        supplierId: { type: string }
+        supplierId:
+          {
+            type: [string, "null"],
+            description: "null while the supplier has no account (`pendingSupplier`)",
+          }
+        pendingSupplier:
+          oneOf:
+            - $ref: "#/components/schemas/PendingSupplier"
+            - type: "null"
         valueVnd: { $ref: "#/components/schemas/Vnd" }
         startDate: { $ref: "#/components/schemas/IsoDate" }
         endDate: { $ref: "#/components/schemas/IsoDate" }
@@ -2526,6 +2560,15 @@ components:
                     PENALTY_QUOTE_NOT_FOUND,
                     PAYMENT_QUOTE_NOT_FOUND,
                   ]
+            unsure:
+              type: array
+              description: >-
+                The groups of terms read that the model rated "low" (it had to guess, or the text
+                hedges: "tạm tính", "dự kiến"); only groups actually read appear. The drafter checks
+                them before taking them.
+              items:
+                type: string
+                enum: [contractType, value, period, supplier, penalty, payment]
         milestones:
           type: array
           maxItems: 8
