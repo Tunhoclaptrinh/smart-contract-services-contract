@@ -11,6 +11,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): flag the terms the contract reader had to guess** — mô hình đọc hợp đồng tự chấm độ chắc (high, medium, low) cho từng nhóm điều khoản (loại, giá trị, thời hạn, bên bán, phạt chậm giao, thanh toán), như đã làm với từng mốc; câu chữ rào đón ("tạm tính", "dự kiến", "khoảng") là low. `POST /contracts/milestone-suggestions` trả `terms.unsure`: các nhóm đã đọc được mà low. Test trong `service/test/suggestions.test.mjs`
+
 - **feat(contract): clearer seeded descriptions for the contract reader** — mô tả 4 loại hợp đồng và 13 loại mốc Data Pack viết lại cho mô hình đọc hợp đồng: mỗi mô tả nói khi nào dùng, cụm từ hợp đồng hay ghi, và ranh giới với loại bên cạnh ("Không dùng khi…", giao hàng khác nghiệm thu, giữa kỳ khác cuối). "Mốc khác" nói điều kiện nào thì dùng. Khi service khởi động, dòng mẫu còn mô tả cũ do seed viết thì đổi sang mô tả mới; mô tả quản trị đã tự viết giữ nguyên. Test trong `service/test/descriptions.test.mjs`
 
 - **feat(contract): terms beyond the playbook need a legal reviewer before signature** — `POST /contracts/{id}/deviation-review` (LEGAL_REVIEWER hoặc ADMIN_AUDITOR của bên mua, là thành viên, không phải người soạn) với `decision` APPROVE hoặc REJECT; REJECT bắt buộc `note` (422 `REASON_REQUIRED`). Còn điều khoản `UNACCEPTABLE` chưa được duyệt thì `SEND_TO_SIGN` 422 `DEVIATION_APPROVAL_REQUIRED`; sửa điều khoản thì duyệt lại. `GET /contracts/{id}` cho bên mua thêm `deviationRequired`, `deviationReview` (quyết định mới nhất), `deviationReviews` (mọi quyết định), `approvalTiers`. 403 `DEVIATION_SELF_APPROVAL`, 409 `NO_DEVIATION`. Test trong `service/test/contracts.test.mjs`

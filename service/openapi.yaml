@@ -2474,6 +2474,15 @@ components:
                     PENALTY_QUOTE_NOT_FOUND,
                     PAYMENT_QUOTE_NOT_FOUND,
                   ]
+            unsure:
+              type: array
+              description: >-
+                The groups of terms read that the model rated "low" (it had to guess, or the text
+                hedges: "tạm tính", "dự kiến"); only groups actually read appear. The drafter checks
+                them before taking them.
+              items:
+                type: string
+                enum: [contractType, value, period, supplier, penalty, payment]
         milestones:
           type: array
           maxItems: 8

@@ -250,6 +250,7 @@ test("suggests the contract's milestones, typed from the rule set, each with its
     ...TERMS,
     valueVnd: "500000000",
     problems: [],
+    unsure: [],
   });
   // Claude may only choose the rule set's types (or OTHER), and reads the contract as data.
   const { body: sent } = lastRequest;
@@ -288,6 +289,16 @@ test("suggests the contract's milestones, typed from the rule set, each with its
   ])
     assert.ok(terms.indexOf(quote) < terms.indexOf(value), `${quote} first`);
   assert.deepEqual(schema.properties.terms.required, terms);
+  // How sure the model is of each group comes last, once every term is read.
+  assert.equal(terms.at(-1), "confidence");
+  assert.deepEqual(schema.properties.terms.properties.confidence.required, [
+    "contractType",
+    "value",
+    "period",
+    "supplier",
+    "penalty",
+    "payment",
+  ]);
   // The sentence showing the type is in terms, written before byType chooses the type.
   assert.ok(
     terms.includes("contractTypeQuote") && !terms.includes("contractType"),
@@ -511,6 +522,7 @@ test("reads the type, supplier, penalty and payment terms, each with its sentenc
       maxPenaltyPct: "8.00",
       latePaymentRatePct: "10.00",
       problems: undefined,
+      unsure: [],
     },
   );
   assert.deepEqual(terms.problems, ["VALUE_MISSING", "PERIOD_MISSING"]);
@@ -548,6 +560,36 @@ test("reads the type, supplier, penalty and payment terms, each with its sentenc
     "PERIOD_MISSING",
     "SUPPLIER_QUOTE_NOT_FOUND",
   ]);
+});
+
+test("says which terms read the model had to guess, among those offered", () => {
+  const { terms } = checkSuggestions([], {
+    pages: PAGES,
+    types: ["OTHER"],
+    model: "m",
+    terms: {
+      ...TERMS,
+      confidence: {
+        contractType: "high",
+        value: "low",
+        period: "medium",
+        supplier: "high",
+        // A term not read is not flagged, however the model rated it.
+        penalty: "low",
+        payment: "high",
+      },
+    },
+  });
+  assert.deepEqual(terms.unsure, ["value"]);
+  assert.equal("confidence" in terms, false);
+  // An answer without ratings flags nothing.
+  const unrated = checkSuggestions([], {
+    pages: PAGES,
+    types: ["OTHER"],
+    model: "m",
+    terms: TERMS,
+  });
+  assert.deepEqual(unrated.terms.unsure, []);
 });
 
 test("turns an amount into a share of the value, the draft's or else the contract's", () => {
