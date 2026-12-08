@@ -509,7 +509,7 @@ test("PUT milestones: BR-A03 split, BR-A04 dates and a missing milestone are 422
   assert.deepEqual(unchanged.milestones, data.milestones);
 });
 
-test("PUT milestones: unknown document 400, stale version 409, other people 404", async () => {
+test("PUT milestones: malformed document 400, unknown document 422, stale version 409, other people 404", async () => {
   const { data } = await (await create()).json();
   const edits = goodsEdits(data.milestones);
 
@@ -517,7 +517,21 @@ test("PUT milestones: unknown document 400, stale version 409, other people 404"
     version: 1,
     milestones: goodsEdits(data.milestones, { 1: { eventTypes: ["PHOTO"] } }),
   });
-  assert.equal(unknown.status, 400);
+  assert.equal(unknown.status, 422);
+  assert.match(
+    JSON.stringify(await unknown.json()),
+    /milestones\.0\.eventTypes.*INVALID_OPTION/,
+  );
+  const malformed = await call(
+    "PUT",
+    `/contracts/${data.id}/milestones`,
+    owner,
+    {
+      version: 1,
+      milestones: goodsEdits(data.milestones, { 1: { eventTypes: ["photo"] } }),
+    },
+  );
+  assert.equal(malformed.status, 400);
 
   const stale = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
     version: 5,

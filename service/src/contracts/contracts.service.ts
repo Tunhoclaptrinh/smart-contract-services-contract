@@ -32,6 +32,7 @@ import {
   executorProblems,
   memberProblems,
   sodProblems,
+  type SideOf,
   type Member,
   type Party,
 } from "./members";
@@ -286,6 +287,7 @@ export class ContractsService {
 
   /** POST /contracts: a draft of the caller's company from an active template (BR-A05 checked). */
   async create(actor: Actor, input: CreateContractDto) {
+    await this.templates.catalog.requireActiveType(input.type);
     const template = await this.templates.activeTemplate(
       actor,
       input.templateId,
@@ -339,8 +341,13 @@ export class ContractsService {
     const problems = termProblems(actor, terms);
     if (Object.keys(problems).length) throw unprocessable(problems);
 
-    const workflow = await this.templates.standardWorkflow(input.type);
-    if (!workflow) throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
+    // The milestone template the drafter chose, else the template's, else the type's default.
+    const workflow = await this.templates.catalog.workflowFor(
+      input.type,
+      input.workflowId,
+      undefined,
+      typeof template.workflowId === "string" ? template.workflowId : undefined,
+    );
 
     const now = new Date().toISOString();
     const year = now.slice(0, 4);
@@ -514,11 +521,19 @@ export class ContractsService {
       version: _read,
       templateId: pickedTemplate,
       templateVersion: pickedVersion,
+      workflowId: pickedWorkflow,
       ...sent
     } = input;
     const changes = Object.fromEntries(
       Object.entries(sent).filter(([, value]) => value !== undefined),
-    ) as Omit<UpdateContractDto, "version" | "templateId" | "templateVersion">;
+    ) as Omit<
+      UpdateContractDto,
+      "version" | "templateId" | "templateVersion" | "workflowId"
+    >;
+    const typeChanged =
+      changes.type !== undefined && changes.type !== current.type;
+    if (typeChanged)
+      await this.templates.catalog.requireActiveType(changes.type!);
     const terms: Record<string, unknown> = { ...current, ...changes };
     // Another template: checked like a new draft's (active, the version read), copied again below.
     const switching =
@@ -551,14 +566,24 @@ export class ContractsService {
 
     const recut =
       changes.type !== undefined ||
+      pickedWorkflow !== undefined ||
       changes.startDate !== undefined ||
       changes.endDate !== undefined ||
       changes.valueVnd !== undefined;
+    // Cut again from the template asked for; a new type starts from its default, otherwise the
+    // draft keeps the template it was cut from (even if retired since).
     const workflow = recut
-      ? await this.templates.standardWorkflow(String(terms.type))
+      ? await this.templates.catalog.workflowFor(
+          String(terms.type),
+          pickedWorkflow ??
+            (typeChanged || !current.workflowTemplate
+              ? undefined
+              : String(current.workflowTemplate)),
+          current.workflowTemplate
+            ? String(current.workflowTemplate)
+            : undefined,
+        )
       : undefined;
-    if (recut && !workflow)
-      throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
 
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
@@ -627,6 +652,20 @@ export class ContractsService {
       startDate: String(current.startDate),
       endDate: String(current.endDate),
     });
+    // Documents from the catalogue; one retired since may stay on the milestone asking for it.
+    for (const [index, edit] of input.milestones.entries()) {
+      if (!edit.eventTypes) continue;
+      const kept =
+        milestones.find((m) => m.sequence === edit.sequence)?.eventTypes ?? [];
+      Object.assign(
+        problems,
+        await this.templates.catalog.eventProblems(
+          edit.eventTypes,
+          `milestones.${index}.eventTypes`,
+          kept,
+        ),
+      );
+    }
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const updated = await this.repo.transact(
@@ -678,7 +717,11 @@ export class ContractsService {
         milestones.map((milestone) => milestone.sequence),
         actor.id,
       ),
-      ...executorProblems(members, milestones),
+      ...executorProblems(
+        members,
+        milestones,
+        await this.templates.catalog.sideOf(),
+      ),
       ...sodProblems(members),
     };
     if (Object.keys(problems).length) throw unprocessable(problems);
@@ -717,7 +760,12 @@ export class ContractsService {
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)
       throw new ConflictException(staleCode(input.action));
-    const changes = this.transitionChanges(actor, current, input);
+    const changes = this.transitionChanges(
+      actor,
+      current,
+      input,
+      await this.templates.catalog.sideOf(),
+    );
 
     // The outbox is written in the same transaction: the event exists if and only if the step does.
     const updated = await this.repo.transact(
@@ -871,20 +919,24 @@ export class ContractsService {
     actor: Actor,
     current: RecordEntity,
     input: TransitionDto,
+    sideOf: SideOf,
   ): (row: RecordEntity) => Record<string, unknown> {
     const reason = input.reason?.trim() || null;
     switch (input.action) {
       case "SUBMIT_REVIEW": {
-        const problems = reviewProblems({
-          startDate: String(current.startDate),
-          endDate: String(current.endDate),
-          milestones: (current.milestones ?? []) as Milestone[],
-          members: (current.members ?? []) as Member[],
-          signers: (current.signers ?? []) as Signer[],
-          signerRoles: (current.templateSnapshot as { signerRoles?: string })
-            ?.signerRoles,
-          approvalPolicy: String(current.approvalPolicy),
-        });
+        const problems = reviewProblems(
+          {
+            startDate: String(current.startDate),
+            endDate: String(current.endDate),
+            milestones: (current.milestones ?? []) as Milestone[],
+            members: (current.members ?? []) as Member[],
+            signers: (current.signers ?? []) as Signer[],
+            signerRoles: (current.templateSnapshot as { signerRoles?: string })
+              ?.signerRoles,
+            approvalPolicy: String(current.approvalPolicy),
+          },
+          sideOf,
+        );
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review
         // starts with no confirmation.

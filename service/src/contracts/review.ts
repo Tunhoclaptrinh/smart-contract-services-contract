@@ -5,7 +5,12 @@
  * approve the milestones under the approval policy.
  */
 import { CODES } from "./errors";
-import { executorProblems, sodProblems, type Member } from "./members";
+import {
+  executorProblems,
+  sodProblems,
+  type Member,
+  type SideOf,
+} from "./members";
 import { milestoneProblems, type Milestone } from "./milestones";
 import { APPROVAL_ROLES } from "./package";
 
@@ -34,7 +39,10 @@ const partyOfRole = (role: string) =>
  * Every reason the draft cannot go to review yet, keyed by field like a 422 of the edits. Empty
  * when it may be sent.
  */
-export function reviewProblems(draft: ReviewDraft): Record<string, string> {
+export function reviewProblems(
+  draft: ReviewDraft,
+  sideOf?: SideOf,
+): Record<string, string> {
   const { milestones, members, signers } = draft;
   const problems: Record<string, string> = {
     // The milestones as they stand, checked as if they were sent again as edits.
@@ -47,7 +55,7 @@ export function reviewProblems(draft: ReviewDraft): Record<string, string> {
       })),
       { startDate: draft.startDate, endDate: draft.endDate },
     ),
-    ...executorProblems(members, milestones),
+    ...executorProblems(members, milestones, sideOf),
     ...sodProblems(members),
   };
 

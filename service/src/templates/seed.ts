@@ -14,11 +14,17 @@ import { TYPE_RULE_SETS } from "./rule-sets";
 
 export const CONTRACT_TEMPLATES = "contract-templates";
 export const MILESTONE_TEMPLATES = "milestone-templates";
+/** The contract types an administrator manages (name, rule set, default milestone template). */
+export const CONTRACT_TYPE_ROWS = "contract-types";
+/** Milestone types per rule set (`<ruleSetId>:<type>`): what a stage may be, managed as data. */
+export const MILESTONE_TYPE_ROWS = "milestone-types";
+/** The business documents a milestone may require, each with the party that submits it. */
+export const EVIDENCE_TYPE_ROWS = "evidence-types";
 /** Organization of the shared seed rows; a company's own copies (N2) carry its own id. */
 export const PLATFORM_ORG = "OPS";
 
-export type ContractType =
-  "GOODS_SUPPLY" | "SERVICES" | "SOFTWARE_IMPLEMENTATION" | "MAINTENANCE";
+/** A contract type code: the four seeded ones or any an administrator adds (`contract-types`). */
+export type ContractType = string;
 
 export interface StageSeed {
   sequence: number;
@@ -33,6 +39,8 @@ export interface StageSeed {
 
 export interface WorkflowSeed {
   id: string;
+  name: string;
+  description: string;
   contractType: ContractType;
   ruleSetId: string;
   ruleSetVersion: string;
@@ -91,6 +99,8 @@ const stage = (
 export const workflowSeeds = (): WorkflowSeed[] => [
   {
     id: "WF_GOODS_4STAGE",
+    name: "Cung cấp hàng hoá: 4 giai đoạn",
+    description: "Ký, giao hàng, nghiệm thu, hết bảo hành (Data Pack).",
     contractType: "GOODS_SUPPLY",
     ...TYPE_RULE_SETS.GOODS_SUPPLY,
     stages: [
@@ -134,6 +144,9 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   },
   {
     id: "WF_SERVICE_4STAGE",
+    name: "Dịch vụ: 4 giai đoạn",
+    description:
+      "Khởi động, bàn giao giữa kỳ, nghiệm thu cuối, đóng hỗ trợ (Data Pack).",
     contractType: "SERVICES",
     ...TYPE_RULE_SETS.SERVICES,
     stages: [
@@ -177,6 +190,8 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   },
   {
     id: "WF_SOFTWARE_5STAGE",
+    name: "Triển khai phần mềm: 5 giai đoạn",
+    description: "Ký, duyệt yêu cầu, UAT, go-live, hết bảo hành (Data Pack).",
     contractType: "SOFTWARE_IMPLEMENTATION",
     ...TYPE_RULE_SETS.SOFTWARE_IMPLEMENTATION,
     stages: [
@@ -229,6 +244,8 @@ export const workflowSeeds = (): WorkflowSeed[] => [
   },
   {
     id: "WF_MAINTENANCE_3STAGE",
+    name: "Bảo trì: 3 giai đoạn",
+    description: "Kích hoạt, hoàn thành dịch vụ, nghiệm thu cuối (Data Pack).",
     contractType: "MAINTENANCE",
     ...TYPE_RULE_SETS.MAINTENANCE,
     stages: [
@@ -261,4 +278,169 @@ export const workflowSeeds = (): WorkflowSeed[] => [
       ),
     ],
   },
+  // Second choices per type (TV2): the same rule set, so decision has a scope for every stage.
+  {
+    id: "WF_GOODS_2STAGE",
+    name: "Cung cấp hàng hoá: giao một lần",
+    description: "Ký rồi giao và nghiệm thu một lần, không giữ tiền bảo hành.",
+    contractType: "GOODS_SUPPLY",
+    ...TYPE_RULE_SETS.GOODS_SUPPLY,
+    stages: [
+      stage(
+        1,
+        "SIGNING",
+        "Contract Signing",
+        "30.00",
+        "CONTRACT_SIGNED",
+        false,
+        5,
+      ),
+      stage(
+        2,
+        "ACCEPTANCE",
+        "Delivery and Acceptance",
+        "70.00",
+        "DELIVERY;ACCEPTANCE;INVOICE",
+        true,
+        45,
+      ),
+    ],
+  },
+  {
+    id: "WF_SERVICE_3STAGE",
+    name: "Dịch vụ: 3 giai đoạn, không giữ bảo hành",
+    description: "Khởi động, bàn giao giữa kỳ, nghiệm thu cuối.",
+    contractType: "SERVICES",
+    ...TYPE_RULE_SETS.SERVICES,
+    stages: [
+      stage(
+        1,
+        "KICKOFF",
+        "Service Kickoff",
+        "20.00",
+        "CONTRACT_SIGNED;KICKOFF_CONFIRMED",
+        false,
+        12,
+      ),
+      stage(
+        2,
+        "INTERIM_DELIVERY",
+        "Interim Deliverable",
+        "30.00",
+        "DELIVERY;INVOICE",
+        true,
+        68,
+      ),
+      stage(
+        3,
+        "FINAL_ACCEPTANCE",
+        "Final Service Acceptance",
+        "50.00",
+        "ACCEPTANCE;INVOICE",
+        true,
+        123,
+      ),
+    ],
+  },
+  {
+    id: "WF_SOFTWARE_3STAGE",
+    name: "Triển khai phần mềm: rút gọn 3 giai đoạn",
+    description:
+      "Ký, UAT đạt, go-live; không tách bước duyệt yêu cầu và bảo hành.",
+    contractType: "SOFTWARE_IMPLEMENTATION",
+    ...TYPE_RULE_SETS.SOFTWARE_IMPLEMENTATION,
+    stages: [
+      stage(
+        1,
+        "SIGNING",
+        "Contract Signing",
+        "20.00",
+        "CONTRACT_SIGNED",
+        false,
+        9,
+      ),
+      stage(
+        2,
+        "UAT_PASS",
+        "User Acceptance Test Passed",
+        "40.00",
+        "UAT_PASSED;INVOICE",
+        true,
+        130,
+      ),
+      stage(
+        3,
+        "GO_LIVE_ACCEPTANCE",
+        "Go-Live Acceptance",
+        "40.00",
+        "GO_LIVE;ACCEPTANCE;INVOICE",
+        true,
+        184,
+      ),
+    ],
+  },
+  {
+    id: "WF_MAINTENANCE_2STAGE",
+    name: "Bảo trì: 2 giai đoạn",
+    description: "Kích hoạt rồi chi phần còn lại khi hoàn thành dịch vụ.",
+    contractType: "MAINTENANCE",
+    ...TYPE_RULE_SETS.MAINTENANCE,
+    stages: [
+      stage(
+        1,
+        "ACTIVATION",
+        "Maintenance Activation",
+        "40.00",
+        "CONTRACT_SIGNED;SERVICE_ACTIVATED",
+        false,
+        14,
+      ),
+      stage(
+        2,
+        "SERVICE_COMPLETION",
+        "Maintenance Service Completion",
+        "60.00",
+        "SERVICE_COMPLETED;INVOICE",
+        true,
+        179,
+      ),
+    ],
+  },
 ];
+
+/** The four Data Pack types: their rule set and the workflow a new draft starts from. */
+/**
+ * What each seed type covers: people pick a type by it, and the contract reader matches a contract
+ * to a type by it (the name alone does not tell "thiết kế, thi công" from "cung cấp").
+ */
+export const TYPE_DESCRIPTIONS: Record<string, string> = {
+  GOODS_SUPPLY:
+    "Mua bán, cung cấp hàng hoá, vật tư, máy móc, thiết bị: bên bán giao hàng, bên mua kiểm tra, nghiệm thu rồi thanh toán; có thể kèm lắp đặt và bảo hành.",
+  SERVICES:
+    "Thuê bên ngoài thực hiện một dịch vụ hoặc công việc: tư vấn, thiết kế, thi công, cải tạo, đào tạo, vận hành; trả theo giai đoạn bàn giao và nghiệm thu, thường giữ lại tiền bảo hành.",
+  SOFTWARE_IMPLEMENTATION:
+    "Xây dựng, triển khai hoặc tích hợp phần mềm, hệ thống công nghệ thông tin: duyệt yêu cầu, kiểm thử chấp nhận (UAT), chạy chính thức, bảo hành.",
+  MAINTENANCE:
+    "Bảo trì, bảo dưỡng, hỗ trợ kỹ thuật cho máy móc, hệ thống hoặc phần mềm đang dùng, theo kỳ hoặc theo cam kết dịch vụ; trả khi kích hoạt và khi hoàn thành từng kỳ.",
+};
+
+export const contractTypeSeeds = () =>
+  (
+    [
+      ["GOODS_SUPPLY", "Cung cấp hàng hoá", "WF_GOODS_4STAGE"],
+      ["SERVICES", "Dịch vụ", "WF_SERVICE_4STAGE"],
+      ["SOFTWARE_IMPLEMENTATION", "Triển khai phần mềm", "WF_SOFTWARE_5STAGE"],
+      ["MAINTENANCE", "Bảo trì", "WF_MAINTENANCE_3STAGE"],
+    ] as const
+  ).map(([code, name, defaultWorkflowId]) => ({
+    id: code,
+    code,
+    name,
+    description: TYPE_DESCRIPTIONS[code],
+    ...TYPE_RULE_SETS[code],
+    legalProfile: "COMMERCIAL",
+    defaultWorkflowId,
+    active: true,
+    organizationId: PLATFORM_ORG,
+    origin: "SEED",
+  }));

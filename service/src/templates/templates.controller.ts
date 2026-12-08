@@ -1,6 +1,8 @@
 import {
   Body,
   Controller,
+  Delete,
+  HttpCode,
   ForbiddenException,
   Get,
   Param,
@@ -39,6 +41,19 @@ export class TemplatesController {
   @RequirePermission("contract-templates:create")
   create(@CurrentUser() actor: Actor, @Body() body: CreateTemplateDto) {
     return this.templates.create(actor, body);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  @RequirePermission("contract-templates:delete")
+  async remove(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    await this.templates.remove(actor, id);
+  }
+
+  @Get(":id/history")
+  @RequirePermission("contract-templates:update")
+  history(@Param("id") id: string) {
+    return this.templates.history(id);
   }
 
   @Patch(":id")

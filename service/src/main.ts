@@ -12,6 +12,8 @@ import {
 } from "@sc/nest-common";
 import { ContractsController } from "./contracts/contracts.controller";
 import { ContractsService } from "./contracts/contracts.service";
+import { CatalogController } from "./templates/catalog.controller";
+import { CatalogService } from "./templates/catalog";
 import { TemplatesController } from "./templates/templates.controller";
 import { TemplatesService } from "./templates/templates.service";
 
@@ -25,12 +27,14 @@ import { TemplatesService } from "./templates/templates.service";
     BaseController,
     PermissionsController,
     TemplatesController,
+    CatalogController,
     ContractsController,
   ],
   providers: [
     Repository,
     BaseService,
     TemplatesService,
+    CatalogService,
     ContractsService,
     // Order matters: the token sets req.user, then roles and permissions are checked.
     { provide: APP_GUARD, useClass: JwtAuthGuard },

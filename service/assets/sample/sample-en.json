@@ -1,0 +1,181 @@
+{
+  "sample": "CodeCash test fixture, unsigned",
+  "header": {
+    "nation": "SOCIALIST REPUBLIC OF VIET NAM",
+    "motto": "Independence - Freedom - Happiness",
+    "title": "GOODS AND SERVICES AGREEMENT"
+  },
+  "numberPrefix": "Reference: ",
+  "basis": [
+    "Pursuant to the Civil Code No. 91/2015/QH13;",
+    "Pursuant to the Law on Commerce No. 36/2005/QH11;",
+    "Pursuant to the Law on Electronic Transactions No. 20/2023/QH15;",
+    "Pursuant to the needs and capacity of the parties."
+  ],
+  "dateLine": "On ... / ... / ......, the parties are:",
+  "parties": {
+    "BUYER": "BUYER (Party A):",
+    "SUPPLIER": "SUPPLIER (Party B):"
+  },
+  "intro": "The parties agree on the following terms and execution order.",
+  "sections": [
+    {
+      "title": "Parties and purpose",
+      "body": "Buyer: {buyer}. Supplier: {supplier}. Reference: {code}. This test fixture reflects the form and is not legal advice."
+    },
+    {
+      "title": "Scope of work",
+      "body": "The supplier delivers the work described by the contract title and its milestones. Evidence must belong to this contract and the correct event type."
+    },
+    {
+      "title": "Contract value",
+      "body": "Contract value: {valueMillion} VND, including value added tax (VAT) and every cost of completing the work. It is paid by the milestones of Article 4; the milestone amounts add up to the contract value."
+    },
+    {
+      "title": "Milestones and payment",
+      "body": "The milestones below come from the workflow of the contract type; due dates are spread over the contract period and the last falls on the end date. A reviewer compares and confirms them before signing. A milestone is paid only when every document in the \"Required evidence\" column is provided by the side shown in brackets."
+    },
+    {
+      "title": "Acceptance evidence",
+      "body": "Each document is an electronic file submitted and signed by the party responsible for it. An invoice is an electronic invoice under Decree 123/2020/ND-CP and Circular 78/2021/TT-BTC stating its symbol, number, issue date, seller tax code and a total equal to the milestone amount; it is issued no earlier than signing and backs one milestone only. The buyer checks, asks for more or confirms acceptance in writing."
+    },
+    {
+      "title": "Approval policy",
+      "body": "Approval policy: {approvalPolicyText}. A milestone is paid only when its documents under Article 4 are complete, the approvals of this policy are given and no dispute about it is open. Signing the contract does not replace checking documents and approving payment."
+    },
+    {
+      "title": "Signers and order",
+      "body": "Signers act in the order shown below. The final step requires digital signing. The same person cannot occupy two steps."
+    },
+    {
+      "title": "Late penalty and grace",
+      "body": "Start date: {startDate}. End date: {endDate}. Grace period: {graceDays} days. Penalty rate: {penaltyRatePct}% per day. A milestone marked for penalty in Article 4 completed after its due date plus the grace period is charged this rate on the milestone amount for each day late. Completion is the date of the last valid document. The penalty is deducted from that milestone's payment."
+    },
+    {
+      "title": "Liability cap",
+      "body": "Penalty cap: {maxPenaltyPct}%. Total late penalties stay within the agreed cap and within 8% of the value of the breached obligation (Law on Commerce 2005, Article 301). The engine uses exact decimal formulas and records decision reasons in the audit trail."
+    },
+    {
+      "title": "Warranty and support",
+      "body": "The supplier handles support requests and the warranty within the scope of work. The warranty milestone completes with the document confirming the warranty is complete; when the contract states only a relative warranty term, the parties confirm the exact date during review."
+    },
+    {
+      "title": "Disputes",
+      "body": "An open dispute holds release. The controller handles exceptions; system administration does not confer business approval authority. Disputes not settled by negotiation go to the competent court."
+    },
+    {
+      "title": "Change control",
+      "body": "Changes to scope, value or schedule are made by an amendment. A schedule amendment (milestone due dates, end date) is proposed by the buyer with its reason and takes effect only when the supplier accepts it; a milestone whose payment is decided keeps its due date. The signed terms stay unchanged; amendments are kept with the contract."
+    },
+    {
+      "title": "Effect and retention",
+      "body": "The contract becomes effective when all configured signing steps complete. When every milestone is paid or closed, the parties sign a liquidation record and no further documents or payments arise. This fixture is unsigned; demo LOCAL_ED25519 proof is not an externally trusted CA/PAdES certificate."
+    }
+  ],
+  "fields": {
+    "valueMillion": {
+      "label": "Contract value",
+      "value": "{value} VND (VAT included)"
+    },
+    "startDate": {
+      "label": "Start date",
+      "value": "{value}"
+    },
+    "endDate": {
+      "label": "End date",
+      "value": "{value}"
+    },
+    "graceDays": {
+      "label": "Grace period",
+      "value": "{value} days"
+    },
+    "penaltyRatePct": {
+      "label": "Penalty rate",
+      "value": "{value}% per day"
+    },
+    "maxPenaltyPct": {
+      "label": "Penalty cap",
+      "value": "{value}%"
+    }
+  },
+  "article": "Article {number}. {title}",
+  "table": {
+    "index": "No.",
+    "milestone": "Milestone",
+    "share": "Share, amount",
+    "due": "Due date",
+    "evidence": "Required evidence (provided by)",
+    "penalty": "Penalty",
+    "penaltyYes": "Yes",
+    "penaltyNo": "No",
+    "evidenceNote": "Requirement: {note}"
+  },
+  "single": "Single signer: this signature completes the configured signing workflow.",
+  "multiple": "Multiple signers: all steps must complete in order, representing both parties.",
+  "sides": {
+    "BUYER": "Buyer",
+    "SUPPLIER": "Supplier"
+  },
+  "signatures": "Confirmation and signatures",
+  "continued": "(continued)",
+  "review": "Review the entire document before signing. The blank areas below are reserved for signatures; signer identity and time are retained with the record.",
+  "representative": {
+    "BUYER": "FOR THE BUYER",
+    "SUPPLIER": "FOR THE SUPPLIER"
+  },
+  "signatureNote": "(Sign, write full name and affix seal)",
+  "anchor": "SIGNING AREA",
+  "original": {
+    "notice": "Simulated contract, rebuilt from the organiser's contract data for viewing and cross-checking",
+    "closing": "The contract becomes effective when all agreed signing steps complete. The parties keep the original and its records. This copy is rebuilt from the contract data for viewing in the system. When every milestone is paid or closed, the parties sign a liquidation record."
+  },
+  "milestoneTypes": {
+    "SIGNING": "Contract signing",
+    "DELIVERY": "Delivery",
+    "ACCEPTANCE": "Acceptance",
+    "WARRANTY": "Warranty",
+    "KICKOFF": "Service kickoff",
+    "INTERIM_DELIVERY": "Interim deliverable",
+    "FINAL_ACCEPTANCE": "Final acceptance",
+    "WARRANTY_CLOSE": "Warranty / support close",
+    "REQUIREMENTS_APPROVAL": "Requirements approval",
+    "UAT_PASS": "UAT passed",
+    "GO_LIVE_ACCEPTANCE": "Go-live acceptance",
+    "ACTIVATION": "Service activation",
+    "SERVICE_COMPLETION": "Service completion"
+  },
+  "pendingSigners": "Signers have not been chosen yet: the signing list and order will appear here once signers are selected.",
+  "pendingSignerBlock": "SIGNERS: NOT CHOSEN YET",
+  "eventTypes": {
+    "CONTRACT_SIGNED": "Contract signed",
+    "KICKOFF_CONFIRMED": "Kickoff confirmed",
+    "REQUIREMENTS_APPROVED": "Requirements approved",
+    "UAT_PASSED": "UAT passed",
+    "ACCEPTANCE": "Acceptance report",
+    "DELIVERY": "Delivery note",
+    "INVOICE": "Invoice",
+    "GO_LIVE": "Go-live",
+    "SERVICE_ACTIVATED": "Service activated",
+    "SERVICE_COMPLETED": "Service completed",
+    "WARRANTY_COMPLETED": "Warranty completed",
+    "APPROVAL": "Payment approval",
+    "REJECTION": "Rejection",
+    "DISPUTE_OPENED": "Dispute opened",
+    "DISPUTE_RESOLVED": "Dispute resolved",
+    "OTHER": "Supporting file"
+  },
+  "approvalPolicies": {
+    "AUTO_IF_ALL_CONDITIONS": "paid automatically when the conditions hold, no approval",
+    "SINGLE_BUYER_APPROVAL": "approved by the buyer's contract owner",
+    "DUAL_APPROVAL": "approved together by the buyer's contract owner and secondary approver",
+    "FINANCE_PLUS_OWNER": "approved together by the buyer's finance approver and contract owner"
+  },
+  "approvalExempt": "These milestones need no approval and are paid when their documents are complete and no dispute is open: {milestones}.",
+  "amountUnit": "VND",
+  "scheduleNote": "Each milestone amount is its share of the contract value, rounded down to the dong; the last milestone takes the remainder so the amounts add up to the contract value.",
+  "relativeDue": "{months} months after {previous}",
+  "dueOpen": "To be confirmed",
+  "relativeDueOne": "1 month after {previous}",
+  "partyIdentity": "Tax code: {taxCode}. Address: {address}.",
+  "paymentTerms": "Payment term: the buyer pays each milestone within {paymentTermDays} days of the milestone's completion, that is the day the documents of Article 5 are complete (or the day a dispute is closed, if one was opened). The buyer's internal approvals do not extend this term. After the term, the buyer pays late-payment interest of {latePaymentRatePct}% a year on the overdue amount, for each day overdue (Article 306 of the Commercial Law 2005); the interest is added to the milestone's payment instruction."
+}

@@ -6,17 +6,15 @@ import {
 import { Repository, type Actor, type RecordEntity } from "@sc/nest-common";
 import {
   CONTRACT_TEMPLATES,
+  CONTRACT_TYPE_ROWS,
   MILESTONE_TEMPLATES,
   PLATFORM_ORG,
   contractTemplateSeeds,
-  workflowSeeds,
 } from "./seed";
-import {
-  TYPE_RULE_SETS,
-  configuredRuleSet,
-  upgradeTemplateRuleSet,
-} from "./rule-sets";
+import { configuredRuleSet, upgradeTemplateRuleSet } from "./rule-sets";
+import { CatalogService, workflowView } from "./catalog";
 import type { CreateTemplateDto, UpdateTemplateDto } from "./dto";
+import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { CODES, unprocessable } from "../contracts/errors";
 import { penaltyCapProblems } from "../contracts/legal";
 import { upgradeTemplateMoney } from "../contracts/money";
@@ -44,6 +42,7 @@ const templateView = (row: RecordEntity) => ({
   approvalPolicy: row.approvalPolicy,
   ruleSetId: row.ruleSetId,
   ruleSetVersion: row.ruleSetVersion,
+  workflowId: row.workflowId ?? null,
   valueVnd: row.valueVnd,
   graceDays: row.graceDays,
   penaltyRatePct: row.penaltyRatePct,
@@ -59,7 +58,10 @@ const byId = (a: RecordEntity, b: RecordEntity) =>
 
 @Injectable()
 export class TemplatesService {
-  constructor(private readonly repo: Repository) {}
+  constructor(
+    private readonly repo: Repository,
+    readonly catalog: CatalogService,
+  ) {}
 
   /**
    * Writes the seed templates once. A collection that already has rows is left alone, so a
@@ -86,34 +88,15 @@ export class TemplatesService {
         items.forEach(upgradeTemplateRuleSet);
       });
     await this.repo.mutate(MILESTONE_TEMPLATES, (items) => {
-      if (items.length) {
-        items.forEach(upgradeTemplateRuleSet);
-        return;
-      }
-      for (const workflow of workflowSeeds())
-        items.push({
-          ...workflow,
-          organizationId: PLATFORM_ORG,
-          copiedFrom: null,
-          origin: "SEED",
-          ...stamp,
-        });
+      items.forEach(upgradeTemplateRuleSet);
     });
+    await this.catalog.seed(stamp);
   }
 
   /** An active contract template the caller may draft from, or undefined. */
   async activeTemplate(actor: Actor, id: string) {
     return (await this.repo.list(CONTRACT_TEMPLATES)).find(
       (row) => row.id === id && row.active === true && visibleTo(actor)(row),
-    );
-  }
-
-  /** The shared (OPS) milestone workflow of a contract type, or undefined. */
-  async standardWorkflow(contractType: string) {
-    return (await this.repo.list(MILESTONE_TEMPLATES)).find(
-      (row) =>
-        row.contractType === contractType &&
-        row.organizationId === PLATFORM_ORG,
     );
   }
 
@@ -124,9 +107,9 @@ export class TemplatesService {
     contractType: string,
     requestedId?: string,
   ) {
-    const [templates, workflows] = await Promise.all([
+    const [templates, types] = await Promise.all([
       this.repo.list(CONTRACT_TEMPLATES),
-      this.repo.list(MILESTONE_TEMPLATES),
+      this.repo.list(CONTRACT_TYPE_ROWS),
     ]);
     const visible = (row: RecordEntity) =>
       row.organizationId === PLATFORM_ORG ||
@@ -137,11 +120,8 @@ export class TemplatesService {
         visible(row) &&
         row.contractType === contractType,
     );
-    const workflow = workflows.find(
-      (row) =>
-        row.contractType === contractType &&
-        row.organizationId === PLATFORM_ORG,
-    );
+    // The type names its rule set (`contract-types`), as the Data Pack workflow did before.
+    const workflow = types.find((row) => row.id === contractType);
     if (selected && !configuredRuleSet(selected)) return undefined;
     if (!selected && workflow && !configuredRuleSet(workflow)) return undefined;
     const candidates = [
@@ -179,17 +159,12 @@ export class TemplatesService {
         .sort(byId)
         .map(templateView),
       workflows: workflows
-        .filter(visibleTo(actor))
+        .filter(
+          (row) =>
+            (includeInactive || row.active !== false) && visibleTo(actor)(row),
+        )
         .sort(byId)
-        .map((row) => ({
-          id: row.id,
-          contractType: row.contractType,
-          ruleSetId: row.ruleSetId,
-          ruleSetVersion: row.ruleSetVersion,
-          organizationId: row.organizationId,
-          copiedFrom: row.copiedFrom ?? null,
-          stages: row.stages,
-        })),
+        .map(workflowView),
     };
   }
 
@@ -202,9 +177,12 @@ export class TemplatesService {
       this.repo.list(CONTRACT_TEMPLATES),
       this.repo.list(MILESTONE_TEMPLATES),
     ]);
-    const standard = TYPE_RULE_SETS[contractType];
+    const type = await this.catalog.requireActiveType(
+      contractType,
+      "contractType",
+    );
     const candidates = [
-      standard && { id: standard.ruleSetId, version: standard.ruleSetVersion },
+      configuredRuleSet(type),
       ...[...workflows, ...templates]
         .filter((row) => row.contractType === contractType)
         .map(configuredRuleSet),
@@ -230,6 +208,11 @@ export class TemplatesService {
   async create(actor: Actor, input: CreateTemplateDto) {
     this.checkCap(input.contractType, input.maxPenaltyPct);
     const ruleSet = await this.ruleSetOf(input.contractType, input.ruleSetId);
+    if (input.workflowId)
+      await this.catalog.requireTemplateWorkflow(
+        input.contractType,
+        input.workflowId,
+      );
     const now = new Date().toISOString();
     const row: RecordEntity = {
       id: input.code,
@@ -246,6 +229,7 @@ export class TemplatesService {
       approvalPolicy: input.approvalPolicy,
       ruleSetId: ruleSet.id,
       ruleSetVersion: ruleSet.version,
+      workflowId: input.workflowId ?? null,
       valueVnd: input.valueVnd,
       graceDays: input.graceDays,
       penaltyRatePct: percent(input.penaltyRatePct),
@@ -254,11 +238,15 @@ export class TemplatesService {
       documentBody: input.documentBody ?? "",
       active: input.active ?? true,
     };
-    await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
-      if (items.some((item) => item.id === row.id))
-        throw new ConflictException(CODES.TEMPLATE_CODE_TAKEN);
-      items.push(row);
-    });
+    await this.repo.mutate(
+      CONTRACT_TEMPLATES,
+      (items) => {
+        if (items.some((item) => item.id === row.id))
+          throw new ConflictException(CODES.TEMPLATE_CODE_TAKEN);
+        items.push(row);
+      },
+      adminEntry("CREATE", CONTRACT_TEMPLATES, String(row.id), actor),
+    );
     return templateView(row);
   }
 
@@ -266,11 +254,49 @@ export class TemplatesService {
    * PATCH /templates/{id} (`contract-templates:update`): the terms sent, at the version read
    * (409 VERSION_CONFLICT otherwise). A new type moves the template to that type's rule set.
    */
+  /**
+   * GET /templates/{id}/history (`contract-templates:update`): who changed the template and when,
+   * with the fields each write changed; 404 NOT_FOUND for a template that does not exist.
+   */
+  async history(id: string) {
+    if (
+      !(await this.repo.list(CONTRACT_TEMPLATES)).some((row) => row.id === id)
+    )
+      throw new NotFoundException(CODES.NOT_FOUND);
+    return historyOf(this.repo, CONTRACT_TEMPLATES, id);
+  }
+
+  /**
+   * DELETE /templates/{id} (`contract-templates:delete`): a template made here that no draft was
+   * started from (409 SEED_NOT_DELETABLE, STILL_IN_USE otherwise: retire it instead).
+   */
+  async remove(actor: Actor, id: string) {
+    const [rows, drafts] = await Promise.all([
+      this.repo.list(CONTRACT_TEMPLATES),
+      this.repo.list(DRAFTS),
+    ]);
+    const row = rows.find((item) => item.id === id);
+    if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+    assertDeletable(
+      row,
+      drafts.some((d) => d.templateId === id),
+    );
+    await this.repo.mutate(
+      CONTRACT_TEMPLATES,
+      (items) => {
+        const at = items.findIndex((item) => item.id === id);
+        if (at < 0) throw new NotFoundException(CODES.NOT_FOUND);
+        items.splice(at, 1);
+      },
+      adminEntry("DELETE", CONTRACT_TEMPLATES, id, actor),
+    );
+  }
+
   async update(actor: Actor, id: string, input: UpdateTemplateDto) {
     const { version, ...sent } = input;
     const changes = Object.fromEntries(
       Object.entries(sent).filter(([, value]) => value !== undefined),
-    ) as Partial<CreateTemplateDto>;
+    ) as Omit<UpdateTemplateDto, "version">;
     let saved: RecordEntity | undefined;
     const current = (await this.repo.list(CONTRACT_TEMPLATES)).find(
       (row) => row.id === id && row.organizationId === PLATFORM_ORG,
@@ -289,28 +315,47 @@ export class TemplatesService {
               (changes.contractType ? undefined : String(current.ruleSetId)),
           )
         : undefined;
-    await this.repo.mutate(CONTRACT_TEMPLATES, (items) => {
-      const row = items.find((item) => item.id === id);
-      if (!row) throw new NotFoundException(CODES.NOT_FOUND);
-      if (row.version !== version)
-        throw new ConflictException(CODES.VERSION_CONFLICT);
-      Object.assign(row, changes, {
-        ...(changes.penaltyRatePct && {
-          penaltyRatePct: percent(changes.penaltyRatePct),
-        }),
-        ...(changes.maxPenaltyPct && {
-          maxPenaltyPct: percent(changes.maxPenaltyPct),
-        }),
-        ...(ruleSet && {
-          ruleSetId: ruleSet.id,
-          ruleSetVersion: ruleSet.version,
-        }),
-        version: Number(row.version) + 1,
-        updatedAt: new Date().toISOString(),
-        updatedBy: actor.id,
-      });
-      saved = { ...row };
-    });
+    // The milestone template belongs to the type: one sent is checked against it; a new type
+    // drops the old one unless a new one is sent.
+    if (changes.workflowId)
+      await this.catalog.requireTemplateWorkflow(
+        contractType,
+        changes.workflowId,
+      );
+    const workflowId =
+      changes.workflowId !== undefined
+        ? changes.workflowId
+        : changes.contractType !== undefined &&
+            changes.contractType !== current.contractType
+          ? null
+          : undefined;
+    await this.repo.mutate(
+      CONTRACT_TEMPLATES,
+      (items) => {
+        const row = items.find((item) => item.id === id);
+        if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+        if (row.version !== version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, changes, {
+          ...(changes.penaltyRatePct && {
+            penaltyRatePct: percent(changes.penaltyRatePct),
+          }),
+          ...(changes.maxPenaltyPct && {
+            maxPenaltyPct: percent(changes.maxPenaltyPct),
+          }),
+          ...(ruleSet && {
+            ruleSetId: ruleSet.id,
+            ruleSetVersion: ruleSet.version,
+          }),
+          ...(workflowId !== undefined && { workflowId }),
+          version: Number(row.version) + 1,
+          updatedAt: new Date().toISOString(),
+          updatedBy: actor.id,
+        });
+        saved = { ...row };
+      },
+      adminEntry("UPDATE", CONTRACT_TEMPLATES, id, actor),
+    );
     return templateView(saved!);
   }
 }

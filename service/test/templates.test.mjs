@@ -128,7 +128,8 @@ test("a restart on the same storage does not seed the templates twice", async ()
   await start();
   const { data } = await (await getTemplates()).json();
   assert.equal(data.contractTemplates.length, 4);
-  assert.equal(data.workflows.length, 4);
+  // Two milestone templates per Data Pack type: the Data Pack one and a shorter choice.
+  assert.equal(data.workflows.length, 8);
 });
 
 test("templates and drafts stored in million VND move to whole VND on restart", async () => {

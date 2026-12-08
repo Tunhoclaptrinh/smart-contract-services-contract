@@ -10,6 +10,7 @@ import {
 } from "../../packages/nest-common/dist/index.js";
 import { ContractsService } from "../dist/contracts/contracts.service.js";
 import { TemplatesService } from "../dist/templates/templates.service.js";
+import { CatalogService } from "../dist/templates/catalog.js";
 import { configuredRuleSet } from "../dist/templates/rule-sets.js";
 
 let dir, repo, templates, contracts;
@@ -41,7 +42,7 @@ beforeEach(async () => {
   });
   repo = new Repository();
   await repo.init();
-  templates = new TemplatesService(repo);
+  templates = new TemplatesService(repo, new CatalogService(repo));
   await templates.seed();
   contracts = new ContractsService(repo, new BaseService(repo), templates);
 });
@@ -122,9 +123,9 @@ test("an older contract uses its selected custom template release rather than th
 test("new contracts and frozen template snapshots do not follow a later template release", async () => {
   const created = await contracts.create(owner, input());
   await agree(created.id);
-  await repo.mutate("milestone-templates", (rows) => {
-    rows.find((row) => row.contractType === "SERVICES").ruleSetVersion =
-      "2.0.0";
+  // The type names its release now (`contract-types`); a new draft follows it, a frozen one not.
+  await repo.mutate("contract-types", (rows) => {
+    rows.find((row) => row.id === "SERVICES").ruleSetVersion = "2.0.0";
   });
   assert.deepEqual((await contracts.packageTerms(owner, created.id)).ruleSet, {
     id: "R_SERVICE_STD",
