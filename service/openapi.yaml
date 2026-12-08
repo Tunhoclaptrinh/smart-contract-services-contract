@@ -888,6 +888,60 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "PERMISSION_DENIED",
           }
+  /contracts/milestone-suggestions:
+    post:
+      tags: [contracts]
+      summary: Payment milestones read from the company's own contract (buyer side, `contracts:draft-write`)
+      description: >
+        For a contract the company drafted itself: the browser reads the text of the uploaded PDF
+        (pdf.js) and sends it page by page; a model (OpenAI or Claude) lists the payment milestones, each typed from
+        the milestone types of the contract type's rule set (`OTHER`, "Mốc khác", when none fits)
+        and with the sentence it came from. The service checks the answer: a type outside the rule
+        set becomes `OTHER` (`TYPE_REPLACED`), a quote the text does not contain is flagged
+        (`QUOTE_NOT_FOUND`), so are shares and due dates the milestone form would refuse. Nothing is
+        stored; the drafter confirms every suggestion and saves with `PUT /contracts/{id}/milestones`.
+        The same read gives the contract's terms (`terms`: title, value, period, contract type,
+        supplier name, penalty, payment terms), so a draft can start from the file before it
+        exists; without `type` the reader recognises the type from the active ones and types the
+        milestones from that type's rule set; without `valueVnd`, `startDate`, `endDate` in the request,
+        the contract's own value converts amounts to shares and its own period bounds the deadlines.
+        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4o-mini`), else
+        `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MilestoneSuggestionsInput" }
+      responses:
+        "200":
+          description: The suggested milestones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MilestoneSuggestions" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION at `type` (unknown or retired contract type)",
+          }
+        "502":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_READER_FAILED (the model declined or answered something unreadable)",
+          }
+        "503":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_READER_UNAVAILABLE (no model key: type the milestones)",
+          }
   /contracts/{id}:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -2036,6 +2090,178 @@ components:
         endDate: { $ref: "#/components/schemas/IsoDate" }
         version: { type: integer }
         updatedAt: { type: string, format: date-time }
+    MilestoneSuggestionsInput:
+      type: object
+      required: [pages]
+      properties:
+        type:
+          {
+            type: string,
+            description: "Contract type code; its rule set gives the milestone types. Left out, the reader recognises the type among the active ones (terms.contractType) and types the milestones from that type's rule set",
+          }
+        valueVnd:
+          {
+            type: string,
+            pattern: "^[0-9]+$",
+            description: "Whole VND, to turn amounts into shares",
+          }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            type: object
+            required: [page, text]
+            properties:
+              page: { type: integer, minimum: 1, maximum: 200 }
+              text: { type: string, maxLength: 20000 }
+    MilestoneSuggestions:
+      type: object
+      required: [terms, milestones, totalPercent, problems, model]
+      properties:
+        terms:
+          type: object
+          description: >
+            The contract's own terms, for a draft started from the file (step 1): title, value,
+            period, the contract type it is about, the supplier as named, the late-delivery penalty
+            and the payment terms, each with the sentence it came from. A term not read, out of the
+            range the draft accepts, or of an unknown type is null; a value or period missing and a
+            term whose sentence the text does not contain are named in problems. The supplier is
+            only a name: the web matches it to the organisations it knows and the drafter confirms.
+          properties:
+            title: { type: string, nullable: true }
+            valueVnd:
+              {
+                type: string,
+                nullable: true,
+                pattern: "^[1-9][0-9]*$",
+                description: "Digits only",
+              }
+            valueQuote: { type: string, nullable: true }
+            startDate: { type: string, format: date, nullable: true }
+            endDate: { type: string, format: date, nullable: true }
+            periodQuote: { type: string, nullable: true }
+            contractType:
+              {
+                type: string,
+                nullable: true,
+                description: "An active contract type code",
+              }
+            contractTypeQuote: { type: string, nullable: true }
+            supplierName: { type: string, nullable: true, maxLength: 250 }
+            supplierTaxCode:
+              {
+                type: string,
+                nullable: true,
+                pattern: "^[0-9]{10}(-[0-9]{3})?$",
+              }
+            supplierQuote: { type: string, nullable: true }
+            graceDays:
+              { type: integer, nullable: true, minimum: 0, maximum: 60 }
+            penaltyRatePct:
+              {
+                type: string,
+                nullable: true,
+                description: 'Penalty per day, % with two decimals ("0.10")',
+              }
+            maxPenaltyPct: { type: string, nullable: true }
+            penaltyQuote: { type: string, nullable: true }
+            paymentTermDays:
+              { type: integer, nullable: true, minimum: 1, maximum: 180 }
+            latePaymentRatePct:
+              {
+                type: string,
+                nullable: true,
+                description: "Late payment interest, % per year with two decimals",
+              }
+            paymentQuote: { type: string, nullable: true }
+            problems:
+              type: array
+              items:
+                type: string
+                enum:
+                  [
+                    VALUE_MISSING,
+                    PERIOD_MISSING,
+                    VALUE_QUOTE_NOT_FOUND,
+                    PERIOD_QUOTE_NOT_FOUND,
+                    TYPE_QUOTE_NOT_FOUND,
+                    SUPPLIER_QUOTE_NOT_FOUND,
+                    PENALTY_QUOTE_NOT_FOUND,
+                    PAYMENT_QUOTE_NOT_FOUND,
+                  ]
+        milestones:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            properties:
+              sequence: { type: integer }
+              type:
+                {
+                  type: string,
+                  description: "A milestone type of the rule set, or OTHER",
+                }
+              name: { type: string }
+              paymentPercent:
+                {
+                  type: string,
+                  description: "Decimal string; empty when unreadable",
+                }
+              amountVnd:
+                {
+                  type: string,
+                  nullable: true,
+                  description: "The amount the contract gives instead of a share (digits); the service turns it into paymentPercent of the draft's value, else the contract's",
+                }
+              dueDate: { type: string, format: date, nullable: true }
+              dueText:
+                {
+                  type: string,
+                  nullable: true,
+                  description: "A relative deadline as worded",
+                }
+              dueAfter:
+                type: object
+                nullable: true
+                description: The relative deadline parsed (so many days after an event)
+                properties:
+                  days: { type: integer }
+                  workingDays: { type: boolean }
+                  from: { type: string, enum: [SIGNING, START, OTHER] }
+              suggestedDueDate:
+                type: string
+                format: date
+                nullable: true
+                description: >
+                  For a relative deadline from signing or the start: the date it falls on if the
+                  contract is signed on its start date (weekends skipped for working days, public
+                  holidays not). A suggestion the drafter may take, never saved by itself.
+              evidenceNote:
+                { type: string, nullable: true, description: "OTHER only" }
+              confidence: { type: string, enum: [high, medium, low] }
+              reason: { type: string }
+              quote: { type: string, description: "The contract's sentence" }
+              page: { type: integer }
+              problems:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    [
+                      QUOTE_NOT_FOUND,
+                      TYPE_REPLACED,
+                      PERCENT_INVALID,
+                      DUE_DATE_MISSING,
+                      DUE_OUTSIDE_PERIOD,
+                    ]
+        totalPercent: { type: string }
+        problems:
+          type: array
+          items: { type: string, enum: [NONE_FOUND, TOTAL_NOT_100, TOO_MANY] }
+        model: { type: string, description: "The model that answered" }
     SampleInput:
       type: object
       description: What the drafting form holds so far; names are display text.
