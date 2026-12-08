@@ -957,6 +957,12 @@ paths:
       description: >
         One table of allowed (state, action) pairs, shared with the web (PHAN_TICH_THIET_KE.md
         §5.1):
+        SEND_TO_SIGN DRAFT|CHANGES_REQUESTED → AGREED (buyer; the same checks as SUBMIT_REVIEW,
+        and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
+        CONFIRM records it; the buyer's name comes from the caller's token; no review round, as
+        CodeCash; the supplier sees the contract and signs or refuses at
+        their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
+        hidden from the supplier again);
         SUBMIT_REVIEW DRAFT|CHANGES_REQUESTED → IN_REVIEW (buyer; checks BR-A03…A07);
         REQUEST_CHANGES IN_REVIEW → CHANGES_REQUESTED (supplier, `reason` required);
         CONFIRM records the caller's party for `version`, and IN_REVIEW → AGREED once both parties
@@ -965,7 +971,7 @@ paths:
         ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
         A transition keeps `version` (it changes the state, not the terms).
         Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
-        through the outbox.
+        (by CONFIRM or SEND_TO_SIGN, not by UNLOCK) through the outbox.
       requestBody:
         required: true
         content:
@@ -1152,6 +1158,8 @@ components:
       type: string
       enum:
         [
+          SEND_TO_SIGN,
+          REOPEN,
           SUBMIT_REVIEW,
           REQUEST_CHANGES,
           CONFIRM,

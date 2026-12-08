@@ -972,6 +972,7 @@ export class ContractsService {
   ): (row: RecordEntity) => Record<string, unknown> {
     const reason = input.reason?.trim() || null;
     switch (input.action) {
+      case "SEND_TO_SIGN":
       case "SUBMIT_REVIEW": {
         const problems = reviewProblems(
           {
@@ -986,11 +987,24 @@ export class ContractsService {
           },
           sideOf,
         );
+        // Straight to signing there is no CONFIRM to record the parties' names, which the
+        // package needs: the buyer's comes from the caller's token, the supplier's from the terms.
+        const buyerName =
+          (current.buyerName as string | undefined)?.trim() ||
+          organizationName(actor);
+        if (input.action === "SEND_TO_SIGN") {
+          if (!(current.supplierName as string | undefined)?.trim())
+            problems.supplierName = "REQUIRED";
+          if (!buyerName) problems.buyerName = "REQUIRED";
+        }
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review
-        // starts with no confirmation.
+        // starts with no confirmation. Sent to signing, it is ready for a session at once.
         return () => ({
-          state: TRANSITIONS.SUBMIT_REVIEW.to,
+          ...(input.action === "SEND_TO_SIGN" && !current.buyerName
+            ? { buyerName }
+            : {}),
+          state: TRANSITIONS[input.action].to,
           sentForReview: true,
           confirmations: [],
         });
@@ -1034,6 +1048,13 @@ export class ContractsService {
           };
         };
       }
+      case "REOPEN":
+        // Hidden from the supplier again until it is sent anew (BR-A01).
+        return () => ({
+          state: TRANSITIONS.REOPEN.to,
+          sentForReview: false,
+          confirmations: [],
+        });
       case "CANCEL":
         return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
       // Signing (TV3): a session opens (terms frozen), is abandoned (compensation) or completes.

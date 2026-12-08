@@ -1538,3 +1538,78 @@ test("PATCH refuses a template that is not active or changed since read (409)", 
   });
   assert.equal(ok.status, 200);
 });
+
+// As CodeCash: a finished draft goes straight to signing, no review round (agreed 2026-12-04).
+/** A ready draft whose terms name the supplier, as the web sends them before signing. */
+const namedDraft = async () => {
+  const { data } = await (
+    await create({ signers, supplierName: "Phú Minh Technology JSC" })
+  ).json();
+  const res = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  return (await res.json()).data;
+};
+test("SEND_TO_SIGN: a ready draft is agreed at once, the supplier sees it, contract.agreed", async () => {
+  const data = await namedDraft();
+  const supplierMove = await move(data.id, supplier, "SEND_TO_SIGN", 2);
+  assert.equal(supplierMove.status, 404, "the supplier cannot see a draft");
+  const res = await move(data.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.state, "AGREED");
+  assert.deepEqual(after.confirmations, []);
+  const pkg = await call("GET", `/contracts/${data.id}/package`, owner);
+  assert.equal(pkg.status, 200, "the package names both parties");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    200,
+  );
+  assert.deepEqual(
+    outboxOf(data.id).map((e) => [e.type, e.data]),
+    [["contract.agreed", { contractId: data.id }]],
+  );
+  const lock = await move(data.id, owner, "LOCK", 2);
+  assert.equal(lock.status, 200, "signing may open a session");
+});
+
+test("SEND_TO_SIGN checks the draft like SUBMIT_REVIEW, and needs the supplier's name", async () => {
+  const { data } = await (await create({ signers })).json();
+  const res = await move(data.id, owner, "SEND_TO_SIGN", 1);
+  assert.equal(res.status, 422);
+  assert.deepEqual(outboxOf(data.id), []);
+
+  const unnamed = await readyDraft();
+  const refused = await move(unnamed.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(refused.status, 422);
+  assert.ok(
+    (await refused.json()).errors.some(
+      (e) => e.field === "supplierName" && e.code === "REQUIRED",
+    ),
+  );
+});
+
+test("REOPEN: the buyer takes an agreed contract back to a draft, hidden from the supplier", async () => {
+  const data = await namedDraft();
+  await move(data.id, owner, "SEND_TO_SIGN", 2);
+  const refused = await move(data.id, supplier, "REOPEN", 2);
+  assert.equal(refused.status, 403);
+  const res = await move(data.id, owner, "REOPEN", 2);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.state, "DRAFT");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    404,
+  );
+  const edit = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    title: "Sửa sau khi mở lại",
+  });
+  assert.equal(edit.status, 200, "the terms may change again");
+
+  await move(data.id, owner, "SEND_TO_SIGN", 3);
+  await move(data.id, owner, "LOCK", 3);
+  const signing = await move(data.id, owner, "REOPEN", 3);
+  assert.equal(signing.status, 409, "not while a session holds it");
+});
