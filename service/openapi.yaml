@@ -2383,13 +2383,6 @@ components:
             pattern: "^[0-9]{10}(-[0-9]{3})?$",
             description: "mã số thuế; drafts are linked by its digits",
           }
-        email:
-          {
-            type: [string, "null"],
-            format: email,
-            maxLength: 254,
-            description: "the supplier's contact, to send the sign-up link to; stored lower case",
-          }
     ContractSummary:
       type: object
       properties:

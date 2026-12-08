@@ -268,10 +268,10 @@ test("malformed bodies are 400 with the field, unknown fields refused", async ()
   assert.ok(fields.includes("hacked"), fields);
 });
 
-test("a pending supplier needs a name and a 10-digit tax code", async () => {
+test("a pending supplier needs a name and a 10-digit tax code, nothing else", async () => {
   const res = await create({
     supplierId: undefined,
-    pendingSupplier: { name: "", taxCode: "12345", email: "not-mail" },
+    pendingSupplier: { name: "", taxCode: "12345", email: "a@b.vn" },
   });
   assert.equal(res.status, 400);
   const fields = (await res.json()).errors.map((e) => e.field);

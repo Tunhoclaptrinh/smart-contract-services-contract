@@ -33,7 +33,6 @@ const owner = {
 const pending = {
   name: "Công ty TNHH Nội thất An Phát",
   taxCode: "0312345678",
-  email: "Ketoan@AnPhat.vn",
 };
 const input = (overrides = {}) => ({
   templateId: "BUYER_FIRST",
@@ -91,14 +90,13 @@ test("tax codes are compared by their digits", () => {
   assert.equal(taxKey(null), "");
 });
 
-test("a draft keeps a supplier with no account: its name, tax code, email; no supplierId", async () => {
+test("a draft keeps a supplier with no account: its name and tax code; no supplierId", async () => {
   const created = await contracts.create(owner, input());
   assert.equal(created.supplierId, null);
   assert.equal(created.supplierName, pending.name);
   assert.deepEqual(created.pendingSupplier, {
     name: pending.name,
     taxCode: "0312345678",
-    email: "ketoan@anphat.vn",
   });
 });
 
@@ -157,7 +155,6 @@ test("PATCH: picking a company drops the pending supplier, naming one drops the 
   assert.deepEqual(named.pendingSupplier, {
     name: "Công ty B",
     taxCode: "0101234567-002",
-    email: null,
   });
 });
 

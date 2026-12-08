@@ -5,7 +5,6 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -96,7 +95,8 @@ export class DocumentRefDto {
 }
 
 /**
- * A supplier company with no account yet, as the contract names it: the draft keeps it until a
+ * A supplier company with no account yet, as the contract names it (name and tax code): the
+ * draft keeps it until a
  * company with the same tax code registers (event `organization.registered`) or the drafter picks
  * one; the draft cannot go to the supplier before that.
  */
@@ -104,7 +104,6 @@ export class PendingSupplierDto {
   @IsString() @IsNotEmpty() @MaxLength(250) name!: string;
   /** Vietnamese tax code: 10 digits, or 10 and a 3-digit branch ("0312345678-001"). */
   @IsString() @Matches(TAX_CODE) taxCode!: string;
-  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
 
 export class SignerDto {

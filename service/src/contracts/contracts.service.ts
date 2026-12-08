@@ -296,11 +296,10 @@ const withoutStaleDuties = (members: Member[], sequences: number[]) =>
     duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
   }));
 
-/** A supplier with no account yet, trimmed; the email is optional. */
+/** A supplier with no account yet, trimmed. */
 export interface PendingSupplier {
   name: string;
   taxCode: string;
-  email: string | null;
 }
 const pendingSupplierOf = (
   input: PendingSupplierDto | undefined,
@@ -309,7 +308,6 @@ const pendingSupplierOf = (
     ? {
         name: input.name.trim(),
         taxCode: input.taxCode.trim(),
-        email: input.email?.trim().toLowerCase() || null,
       }
     : null;
 
