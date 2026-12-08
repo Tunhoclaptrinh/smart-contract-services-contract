@@ -741,7 +741,15 @@ test("the administrator sets which approval policies each contract value may cho
     { aboveVnd: "0", policies: ALL },
     { aboveVnd: "1000000000", policies: TWO },
   ]);
-  const put = (token, tiers, version = read.version) =>
+  // The company has none of its own: it follows the platform's (version 0 until it sets some).
+  assert.equal(read.inherited, true);
+  assert.equal(read.version, 0);
+  const platform = await json(
+    await call("GET", "/templates/approval-tiers", admin),
+  );
+  assert.equal(platform.id, "DEFAULT");
+  assert.equal(platform.inherited, false);
+  const put = (token, tiers, version = platform.version) =>
     call("PUT", "/templates/approval-tiers", token, { tiers, version });
   const tiers = [
     { aboveVnd: "0", policies: ALL },
@@ -774,11 +782,11 @@ test("the administrator sets which approval policies each contract value may cho
   );
   const empty = await put(admin, [{ aboveVnd: "0", policies: [] }]);
   assert.equal(empty.status, 400);
-  assert.equal((await put(admin, tiers, read.version + 5)).status, 409);
+  assert.equal((await put(admin, tiers, platform.version + 5)).status, 409);
 
   const saved = await put(admin, tiers);
   assert.equal(saved.status, 200, JSON.stringify(await saved.clone().json()));
-  assert.equal((await json(saved)).version, read.version + 1);
+  assert.equal((await json(saved)).version, platform.version + 1);
 
   // Drafts follow the new tiers.
   const create = (valueVnd, approvalPolicy) =>
@@ -809,5 +817,261 @@ test("the administrator sets which approval policies each contract value may cho
     403,
   );
   // Back to the defaults for whatever runs next on this storage.
-  assert.equal((await put(admin, read.tiers, read.version + 1)).status, 200);
+  assert.equal(
+    (await put(admin, read.tiers, platform.version + 1)).status,
+    200,
+  );
+});
+
+const orgAdmin = actor("u-novaan-admin", "ORG_ADMIN", "B010");
+const otherOwner = actor("u-other", "CONTRACT_OWNER", "B020");
+
+test("a company's administrator sets its own approval tiers, then goes back to the platform's", async () => {
+  const ALL = [
+    "AUTO_IF_ALL_CONDITIONS",
+    "SINGLE_BUYER_APPROVAL",
+    "DUAL_APPROVAL",
+    "FINANCE_PLUS_OWNER",
+  ];
+  const TWO = ["DUAL_APPROVAL", "FINANCE_PLUS_OWNER"];
+  const mine = await json(
+    await call("GET", "/templates/approval-tiers", orgAdmin),
+  );
+  assert.equal(mine.id, "B010");
+  assert.equal(mine.inherited, true);
+  assert.deepEqual(mine.default, mine.tiers);
+  // Stricter for this company: two approvers above 100 million.
+  const tiers = [
+    { aboveVnd: "0", policies: ALL },
+    { aboveVnd: "100000000", policies: TWO },
+  ];
+  const put = (version) =>
+    call("PUT", "/templates/approval-tiers", orgAdmin, { tiers, version });
+  assert.equal((await put(3)).status, 409);
+  // A draft started before the change keeps the tiers it started with.
+  const early = await json(
+    await call(
+      "POST",
+      "/contracts",
+      owner,
+      draft({ valueVnd: "300000000", approvalPolicy: "SINGLE_BUYER_APPROVAL" }),
+    ),
+  );
+  const saved = await put(0);
+  assert.equal(saved.status, 200, JSON.stringify(await saved.clone().json()));
+  const own = await json(saved);
+  assert.equal(own.inherited, false);
+  assert.equal(own.version, 1);
+  assert.deepEqual(own.tiers, tiers);
+
+  // The company's drafts follow its tiers; another company keeps the platform's.
+  const single = draft({
+    valueVnd: "300000000",
+    approvalPolicy: "SINGLE_BUYER_APPROVAL",
+  });
+  const kept = await call("PATCH", `/contracts/${early.id}`, owner, {
+    version: early.version,
+    title: "Started under the old tiers",
+  });
+  assert.equal(kept.status, 200, JSON.stringify(await kept.clone().json()));
+  const refused = await call("POST", "/contracts", owner, single);
+  assert.equal(refused.status, 422);
+  assert.equal(
+    (await refused.json()).errors[0].code,
+    "APPROVAL_POLICY_TOO_WEAK",
+  );
+  const other = await json(
+    await call("GET", "/templates/approval-tiers", otherOwner),
+  );
+  assert.equal(other.inherited, true);
+  assert.equal(
+    (await call("POST", "/contracts", otherOwner, single)).status,
+    201,
+  );
+  // The platform's default stays untouched.
+  const platform = await json(
+    await call("GET", "/templates/approval-tiers", admin),
+  );
+  assert.notDeepEqual(platform.tiers, tiers);
+
+  const { entries } = await json(
+    await call("GET", "/templates/approval-tiers/history", orgAdmin),
+  );
+  assert.equal(entries[0].action, "CREATE");
+
+  // Back to the platform's tiers; the platform itself has no default to go back to.
+  const reset = await call("DELETE", "/templates/approval-tiers", orgAdmin);
+  assert.equal(reset.status, 200);
+  assert.equal((await json(reset)).inherited, true);
+  const own409 = await call("DELETE", "/templates/approval-tiers", admin);
+  assert.equal(own409.status, 409);
+  assert.equal((await own409.json()).code, "SETTINGS_IS_DEFAULT");
+  assert.equal((await call("POST", "/contracts", owner, single)).status, 201);
+});
+
+test("a company's administrator keeps its own types, milestone types and workflows, unseen by others", async () => {
+  // Its own contract type, on a rule set of the platform.
+  const type = await call("POST", "/templates/contract-types", orgAdmin, {
+    description: DESCRIPTION,
+    code: "NOVA_SOLAR",
+    name: "Lắp điện mặt trời Nova",
+    ruleSetId: "R_GOODS_STD",
+  });
+  assert.equal(type.status, 201, JSON.stringify(await type.clone().json()));
+  assert.equal((await json(type)).organizationId, "B010");
+  // Its own milestone type, scored by the rule set's generic rules.
+  const commissioning = await call(
+    "POST",
+    "/templates/milestone-types",
+    orgAdmin,
+    {
+      ruleSetId: "R_GOODS_STD",
+      type: "NOVA_COMMISSIONING",
+      name: "Chạy thử hệ thống",
+      description: "Hệ thống điện mặt trời được chạy thử và đo công suất.",
+      eventTypes: ["ACCEPTANCE"],
+      latePenalty: true,
+      offsetDays: 50,
+    },
+  );
+  assert.equal(
+    commissioning.status,
+    201,
+    JSON.stringify(await commissioning.clone().json()),
+  );
+  // Its own workflow, copied from a shared one and adapted.
+  const workflow = await call("POST", "/templates/workflows", orgAdmin, {
+    id: "WF_NOVA_SOLAR",
+    name: "Điện mặt trời: 3 giai đoạn",
+    contractType: "NOVA_SOLAR",
+    copiedFrom: "WF_GOODS_2STAGE",
+    stages: [
+      stage(1, "SIGNING", "20", 5, "CONTRACT_SIGNED"),
+      stage(2, "DELIVERY", "50", 30, "DELIVERY;INVOICE"),
+      stage(3, "NOVA_COMMISSIONING", "30", 50),
+    ],
+  });
+  assert.equal(
+    workflow.status,
+    422,
+    "a copy names a workflow of the same type",
+  );
+  const own = await call("POST", "/templates/workflows", orgAdmin, {
+    id: "WF_NOVA_SOLAR",
+    name: "Điện mặt trời: 3 giai đoạn",
+    contractType: "NOVA_SOLAR",
+    stages: [
+      stage(1, "SIGNING", "20", 5, "CONTRACT_SIGNED"),
+      stage(2, "DELIVERY", "50", 30, "DELIVERY;INVOICE"),
+      stage(3, "NOVA_COMMISSIONING", "30", 50),
+    ],
+  });
+  assert.equal(own.status, 201, JSON.stringify(await own.clone().json()));
+  const copy = await call("POST", "/templates/workflows", orgAdmin, {
+    id: "WF_NOVA_GOODS",
+    name: "Hàng hoá: bản của Nova",
+    contractType: "GOODS_SUPPLY",
+    copiedFrom: "WF_GOODS_2STAGE",
+    stages: [
+      stage(1, "SIGNING", "30", 5, "CONTRACT_SIGNED"),
+      stage(2, "ACCEPTANCE", "70", 40),
+    ],
+  });
+  assert.equal(copy.status, 201, JSON.stringify(await copy.clone().json()));
+  assert.equal((await json(copy)).copiedFrom, "WF_GOODS_2STAGE");
+
+  // The company's drafter uses them; another company sees none of them.
+  const made = await json(
+    await call("POST", "/contracts", owner, draft({ type: "NOVA_SOLAR" })),
+  );
+  assert.equal(made.workflowTemplate, "WF_NOVA_SOLAR");
+  assert.equal(made.milestones[2].type, "NOVA_COMMISSIONING");
+  const codes = async (token, path, key, field) =>
+    (await json(await call("GET", path, token)))[key].map((row) => row[field]);
+  assert.ok(
+    (
+      await codes(owner, "/templates/contract-types", "contractTypes", "code")
+    ).includes("NOVA_SOLAR"),
+  );
+  assert.ok(
+    !(
+      await codes(
+        otherOwner,
+        "/templates/contract-types",
+        "contractTypes",
+        "code",
+      )
+    ).includes("NOVA_SOLAR"),
+  );
+  assert.ok(
+    !(
+      await codes(
+        otherOwner,
+        "/templates/milestone-types?ruleSetId=R_GOODS_STD",
+        "milestoneTypes",
+        "type",
+      )
+    ).includes("NOVA_COMMISSIONING"),
+  );
+  assert.ok(
+    !(await codes(otherOwner, "/templates", "workflows", "id")).includes(
+      "WF_NOVA_GOODS",
+    ),
+  );
+  const elsewhere = await call(
+    "POST",
+    "/contracts",
+    otherOwner,
+    draft({ type: "NOVA_SOLAR" }),
+  );
+  assert.equal(elsewhere.status, 422);
+
+  // The company changes only its own rows: the shared ones stay the platform's.
+  const shared = (
+    await json(await call("GET", "/templates", orgAdmin))
+  ).workflows.find((w) => w.id === "WF_GOODS_2STAGE");
+  assert.equal(
+    (
+      await call("PATCH", "/templates/workflows/WF_GOODS_2STAGE", orgAdmin, {
+        name: "Đổi tên",
+        version: shared.version,
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await call("PATCH", "/templates/contract-types/GOODS_SUPPLY", orgAdmin, {
+        name: "Đổi tên",
+        version: 1,
+      })
+    ).status,
+    404,
+  );
+  const renamed = await call(
+    "PATCH",
+    "/templates/workflows/WF_NOVA_GOODS",
+    orgAdmin,
+    { name: "Hàng hoá Nova", version: 1 },
+  );
+  assert.equal(renamed.status, 200);
+  // Document types stay the platform's.
+  const document = await call("POST", "/templates/evidence-types", orgAdmin, {
+    type: "NOVA_REPORT",
+    name: "Biên bản Nova",
+    side: "SUPPLIER",
+  });
+  assert.equal(document.status, 403);
+  assert.equal((await document.json()).code, "EVIDENCE_TYPES_PLATFORM_ONLY");
+  // Its history is its own: another company gets 404.
+  assert.equal(
+    (
+      await call(
+        "GET",
+        "/templates/workflows/WF_NOVA_GOODS/history",
+        actor("u-other-admin", "ORG_ADMIN", "B020"),
+      )
+    ).status,
+    404,
+  );
 });

@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -42,17 +43,43 @@ import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { DEFAULT_APPROVAL_TIERS, type ApprovalTier } from "../contracts/legal";
 
+/** The platform's own settings row, every company's until its administrator sets its own. */
+export const DEFAULT_SETTINGS = APPROVAL_TIERS_ID;
+
+/**
+ * The settings row a caller reads and edits: the platform's staff (SYSTEM_ADMIN) the default, a
+ * company's people (ORG_ADMIN edits, CONTRACT_OWNER reads) their company's, as each customer's
+ * administrator sets its own approval rules in Ironclad or Coupa.
+ */
+export const settingsOwner = (actor: Actor) =>
+  actor.organizationId === PLATFORM_ORG
+    ? DEFAULT_SETTINGS
+    : actor.organizationId;
+
+/** Per-company settings: the collection and the field holding the value. */
+const SETTINGS = {
+  "approval-tiers": { resource: APPROVAL_TIER_ROWS, key: "tiers" },
+} as const;
+type SettingsKind = keyof typeof SETTINGS;
+
 /** A contract type as GET /templates/contract-types and the administration show it. */
-const typeView = (row: RecordEntity, workflows: RecordEntity[]) => ({
+const typeView = (
+  row: RecordEntity,
+  workflows: RecordEntity[],
+  organizationId?: string,
+) => ({
   code: row.code ?? row.id,
+  organizationId: ownerOf(row),
   version: row.version,
   name: row.name,
   description: row.description ?? "",
   ruleSetId: row.ruleSetId,
   ruleSetVersion: row.ruleSetVersion,
   legalProfile: row.legalProfile ?? "COMMERCIAL",
-  defaultWorkflowId: defaultOf(row, workflows)?.id ?? null,
-  workflowCount: workflows.filter((w) => w.contractType === row.id).length,
+  defaultWorkflowId: defaultOf(row, workflows, organizationId)?.id ?? null,
+  workflowCount: workflows.filter(
+    (w) => w.contractType === row.id && visibleTo(organizationId)(w),
+  ).length,
   active: row.active !== false,
   origin: row.origin ?? "SEED",
   updatedAt: row.updatedAt,
@@ -67,7 +94,7 @@ export const workflowView = (row: RecordEntity) => ({
   contractType: row.contractType,
   ruleSetId: row.ruleSetId,
   ruleSetVersion: row.ruleSetVersion,
-  organizationId: row.organizationId,
+  organizationId: ownerOf(row),
   copiedFrom: row.copiedFrom ?? null,
   active: row.active !== false,
   origin: row.origin ?? "SEED",
@@ -75,16 +102,54 @@ export const workflowView = (row: RecordEntity) => ({
   updatedAt: row.updatedAt,
 });
 
-const shared = (row: RecordEntity) => row.organizationId === PLATFORM_ORG;
+/** The company a catalogue row belongs to; rows written before companies had their own are shared. */
+const ownerOf = (row: RecordEntity) =>
+  String(row.organizationId ?? PLATFORM_ORG);
+const shared = (row: RecordEntity) => ownerOf(row) === PLATFORM_ORG;
+/**
+ * Rows a company works with: the shared ones and its own (Oracle's global and local libraries,
+ * each customer's own types and templates in Ironclad). No company: the shared ones only.
+ */
+export const visibleTo = (organizationId?: string) => (row: RecordEntity) =>
+  shared(row) ||
+  (!!organizationId &&
+    organizationId !== PLATFORM_ORG &&
+    ownerOf(row) === organizationId);
+/**
+ * A row the caller may change: the platform's staff the shared ones, a company's administrator
+ * its company's (404 otherwise, so another company's rows are not revealed).
+ */
+export function assertOwns(actor: Actor, row: RecordEntity | undefined) {
+  if (!row || ownerOf(row) !== actor.organizationId)
+    throw new NotFoundException(CODES.NOT_FOUND);
+  return row;
+}
+
+/**
+ * Document types stay the platform's: execution (TV4) and decision (TV5) must handle each one,
+ * so a company picks from them but adds none (403 EVIDENCE_TYPES_PLATFORM_ONLY).
+ */
+function platformOnly(actor: Actor) {
+  if (actor.organizationId !== PLATFORM_ORG)
+    throw new ForbiddenException(CODES.EVIDENCE_TYPES_PLATFORM_ONLY);
+}
 const active = (row: RecordEntity) => row.active !== false;
 const byCode = (a: RecordEntity, b: RecordEntity) =>
   String(a.id).localeCompare(String(b.id));
 
 /** The workflow a new draft of the type starts from: the chosen default, else the first active. */
-function defaultOf(type: RecordEntity, workflows: RecordEntity[]) {
+function defaultOf(
+  type: RecordEntity,
+  workflows: RecordEntity[],
+  organizationId?: string,
+) {
   const own = workflows
-    .filter((w) => w.contractType === type.id && shared(w) && active(w))
-    .sort(byCode);
+    .filter(
+      (w) =>
+        w.contractType === type.id && visibleTo(organizationId)(w) && active(w),
+    )
+    // The shared ones first: a company's type has only its own.
+    .sort((a, b) => Number(!shared(a)) - Number(!shared(b)) || byCode(a, b));
   return own.find((w) => w.id === type.defaultWorkflowId) ?? own[0];
 }
 
@@ -131,6 +196,7 @@ function milestoneDefaultsOf(ruleSetId: string, workflows: RecordEntity[]) {
 const milestoneTypeView = (row: RecordEntity) => ({
   id: row.id,
   version: row.version,
+  organizationId: ownerOf(row),
   type: row.type,
   ruleSetId: row.ruleSetId,
   // A row an edit with null emptied (before SentNotNull) still lists, by its code.
@@ -318,21 +384,34 @@ export class CatalogService {
   }
 
   /** The milestone types of a rule set (every rule set when none), active ones unless asked. */
-  async milestoneTypes(ruleSetId?: string, includeInactive = false) {
+  async milestoneTypes(
+    ruleSetId?: string,
+    includeInactive = false,
+    organizationId?: string,
+  ) {
     return (await this.repo.list(MILESTONE_TYPE_ROWS))
       .filter(
         (row) =>
           (!ruleSetId || row.ruleSetId === ruleSetId) &&
-          (includeInactive || active(row)),
+          (includeInactive || active(row)) &&
+          visibleTo(organizationId)(row),
       )
       .sort(byOrder);
   }
 
-  /** GET /templates/milestone-types. */
-  async listMilestoneTypes(ruleSetId?: string, includeInactive = false) {
+  /** GET /templates/milestone-types: the shared types and the caller's company's. */
+  async listMilestoneTypes(
+    actor: Actor,
+    ruleSetId?: string,
+    includeInactive = false,
+  ) {
     return {
       milestoneTypes: (
-        await this.milestoneTypes(ruleSetId, includeInactive)
+        await this.milestoneTypes(
+          ruleSetId,
+          includeInactive,
+          actor.organizationId,
+        )
       ).map(milestoneTypeView),
     };
   }
@@ -342,7 +421,7 @@ export class CatalogService {
    * the catalogue knows. Decision must hold rules for it, or its milestones cannot be released.
    */
   async createMilestoneType(actor: Actor, input: CreateMilestoneTypeDto) {
-    const { ruleSets } = await this.ruleSetOptions();
+    const { ruleSets } = await this.ruleSetOptions(actor.organizationId);
     if (!ruleSets.some((r) => r.ruleSetId === input.ruleSetId))
       throw unprocessable({ ruleSetId: "INVALID_OPTION" });
     const problems = await this.eventProblems(input.eventTypes);
@@ -354,6 +433,8 @@ export class CatalogService {
       createdAt: now,
       updatedAt: now,
       createdBy: actor.id,
+      // A company's own milestone type: decision scores it by the rule set's generic rules.
+      organizationId: actor.organizationId,
       type: input.type,
       ruleSetId: input.ruleSetId,
       name: input.name,
@@ -389,6 +470,10 @@ export class CatalogService {
       const problems = await this.eventProblems(input.eventTypes);
       if (Object.keys(problems).length) throw unprocessable(problems);
     }
+    assertOwns(
+      actor,
+      (await this.repo.list(MILESTONE_TYPE_ROWS)).find((row) => row.id === id),
+    );
     if (input.active === false) {
       const [ruleSetId, type] = id.split(":");
       const used = (await this.repo.list(MILESTONE_TEMPLATES)).some(
@@ -465,6 +550,7 @@ export class CatalogService {
    * (TV5) must know the code before a milestone asking for it can be released.
    */
   async createEvidenceType(actor: Actor, input: CreateEvidenceTypeDto) {
+    platformOnly(actor);
     const now = new Date().toISOString();
     const row: RecordEntity = {
       id: input.type,
@@ -499,6 +585,7 @@ export class CatalogService {
     type: string,
     input: UpdateEvidenceTypeDto,
   ) {
+    platformOnly(actor);
     if (input.active === false) {
       const [types, workflows] = await Promise.all([
         this.milestoneTypes(),
@@ -560,22 +647,31 @@ export class CatalogService {
   }
 
   /** The codes of a rule set's active milestone types: the only stages decision can release. */
-  private async allowedTypes(ruleSetId: string) {
-    return (await this.milestoneTypes(ruleSetId)).map((row) =>
-      String(row.type),
+  private async allowedTypes(ruleSetId: string, organizationId?: string) {
+    return (await this.milestoneTypes(ruleSetId, false, organizationId)).map(
+      (row) => String(row.type),
     );
   }
 
-  /** A contract type by code, or undefined. */
-  async type(code: string) {
+  /** A contract type by code the company may use (any, when none is named), or undefined. */
+  async type(code: string, organizationId?: string | null) {
     return (await this.repo.list(CONTRACT_TYPE_ROWS)).find(
-      (row) => row.id === code,
+      (row) =>
+        row.id === code &&
+        (organizationId === null || visibleTo(organizationId)(row)),
     );
   }
 
-  /** 422 on `field` unless the code names an active type: drafts and templates use only those. */
-  async requireActiveType(code: string, field = "type") {
-    const row = await this.type(code);
+  /**
+   * 422 on `field` unless the code names an active type the company may use: drafts and
+   * templates use only those.
+   */
+  async requireActiveType(
+    code: string,
+    field = "type",
+    organizationId?: string,
+  ) {
+    const row = await this.type(code, organizationId);
     if (!row || !active(row))
       throw unprocessable({ [field]: "INVALID_OPTION" });
     return row;
@@ -591,7 +687,9 @@ export class CatalogService {
     workflowId?: string,
     current?: string,
     preferred?: string,
+    organizationId?: string,
   ) {
+    const usable = visibleTo(organizationId);
     const [types, workflows] = await Promise.all([
       this.repo.list(CONTRACT_TYPE_ROWS),
       this.repo.list(MILESTONE_TEMPLATES),
@@ -603,7 +701,7 @@ export class CatalogService {
             (w) =>
               w.id === preferred &&
               w.contractType === type &&
-              shared(w) &&
+              usable(w) &&
               active(w),
           )
         : undefined;
@@ -613,14 +711,14 @@ export class CatalogService {
         (w) =>
           w.id === workflowId &&
           w.contractType === type &&
-          shared(w) &&
+          usable(w) &&
           (active(w) || w.id === current),
       );
       if (!found) throw unprocessable({ workflowId: "INVALID_OPTION" });
       return found;
     }
     const row = types.find((t) => t.id === type);
-    const found = row ? defaultOf(row, workflows) : undefined;
+    const found = row ? defaultOf(row, workflows, organizationId) : undefined;
     if (!found) throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
     return found;
   }
@@ -629,47 +727,177 @@ export class CatalogService {
    * A template's milestone template: an active shared workflow of the type (422 `workflowId`
    * INVALID_OPTION otherwise, field named as the template sends it).
    */
-  async requireTemplateWorkflow(type: string, workflowId: string) {
+  async requireTemplateWorkflow(
+    type: string,
+    workflowId: string,
+    organizationId?: string,
+  ) {
     const found = (await this.repo.list(MILESTONE_TEMPLATES)).find(
       (w) =>
         w.id === workflowId &&
         w.contractType === type &&
-        shared(w) &&
+        visibleTo(organizationId)(w) &&
         active(w),
     );
     if (!found) throw unprocessable({ workflowId: "INVALID_OPTION" });
     return found;
   }
 
-  /** The approval tiers drafting checks a contract's policy against, from the lowest value up. */
-  async approvalTiers(): Promise<ApprovalTier[]> {
-    const row = (await this.repo.list(APPROVAL_TIER_ROWS)).find(
-      (item) => item.id === APPROVAL_TIERS_ID,
+  /** A company's own settings row, or the platform's default. */
+  private async settingsRow(kind: SettingsKind, owner: string) {
+    return (await this.repo.list(SETTINGS[kind].resource)).find(
+      (item) => item.id === owner,
     );
-    const tiers = Array.isArray(row?.tiers)
-      ? (row.tiers as ApprovalTier[])
-      : DEFAULT_APPROVAL_TIERS;
-    return [...tiers].sort(byValue);
   }
 
-  /** GET /templates/approval-tiers: the tiers, with the version an edit sends back. */
-  async getApprovalTiers() {
-    const row = (await this.repo.list(APPROVAL_TIER_ROWS)).find(
-      (item) => item.id === APPROVAL_TIERS_ID,
+  /**
+   * The value a company works with: its own, else the platform's, else the built-in one. `skip`
+   * leaves one row out (what applies once that row is removed).
+   */
+  private async effective<T>(
+    kind: SettingsKind,
+    organizationId: string | undefined,
+    builtIn: T,
+    skip?: string,
+  ): Promise<{ value: T; row: RecordEntity | undefined; own: boolean }> {
+    const { resource, key } = SETTINGS[kind];
+    const company =
+      organizationId && organizationId !== PLATFORM_ORG
+        ? organizationId
+        : undefined;
+    const ids = [company, DEFAULT_SETTINGS].filter(
+      (id): id is string => !!id && id !== skip,
     );
+    const rows = await this.repo.list(resource);
+    for (const id of ids) {
+      const row = rows.find((item) => item.id === id);
+      if (row && Array.isArray(row[key]))
+        return { value: row[key] as T, row, own: id === company };
+    }
+    return { value: builtIn, row: undefined, own: false };
+  }
+
+  /**
+   * GET /templates/approval-tiers: the caller's settings (their company's, the
+   * default for the platform's staff), with the version an edit sends back: 0 while the company
+   * still follows the platform's (`inherited`), which comes along as `default` so the screen can
+   * compare.
+   */
+  private async readSettings<T>(kind: SettingsKind, actor: Actor, builtIn: T) {
+    const id = settingsOwner(actor);
+    const company = id === DEFAULT_SETTINGS ? undefined : id;
+    const own = await this.settingsRow(kind, id);
+    const mine = await this.effective(kind, company, builtIn);
+    const above = await this.effective(kind, company, builtIn, id);
+    const root = id === DEFAULT_SETTINGS;
+    const inherited = !root && !own;
     return {
-      id: APPROVAL_TIERS_ID,
-      version: row?.version ?? 1,
-      tiers: await this.approvalTiers(),
-      updatedAt: row?.updatedAt ?? null,
+      id,
+      version: inherited ? 0 : Number(own?.version ?? 1),
+      value: mine.value,
+      inherited,
+      ...(root ? {} : { default: above.value }),
+      updatedAt: inherited ? null : (own?.updatedAt ?? null),
     };
   }
 
   /**
-   * PUT /templates/approval-tiers (`contract-templates:update`): the whole list. One tier starts
-   * at 0 (every contract has a tier), no two at the same value (422 `tiers` TIER_ZERO_MISSING,
-   * TIER_DUPLICATE), and a higher value never allows a policy a lower one refuses
-   * (TIER_LOOSER_THAN_BELOW: a bigger contract is never checked less).
+   * PUT: the caller's own row. A company setting it for the first time sends version 0 and gets
+   * a row of its own; afterwards the version read (409 VERSION_CONFLICT otherwise).
+   */
+  private async writeSettings(
+    kind: SettingsKind,
+    actor: Actor,
+    value: unknown[],
+    version: number,
+  ) {
+    const owner = settingsOwner(actor);
+    const { resource, key } = SETTINGS[kind];
+    // A company's first row of its own is a creation in the history.
+    const created = !(await this.settingsRow(kind, owner));
+    await this.repo.mutate(
+      resource,
+      (items) => {
+        const row = items.find((item) => item.id === owner);
+        const now = new Date().toISOString();
+        if (!row) {
+          if (owner === DEFAULT_SETTINGS)
+            throw new NotFoundException(CODES.NOT_FOUND);
+          if (version !== 0)
+            throw new ConflictException(CODES.VERSION_CONFLICT);
+          items.push({
+            id: owner,
+            organizationId: owner,
+            version: 1,
+            createdAt: now,
+            updatedAt: now,
+            updatedBy: actor.id,
+            [key]: value,
+            origin: "APP",
+          });
+          return;
+        }
+        if (Number(row.version) !== version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          [key]: value,
+          version: Number(row.version) + 1,
+          updatedAt: now,
+          updatedBy: actor.id,
+        });
+      },
+      adminEntry(created ? "CREATE" : "UPDATE", resource, owner, actor),
+    );
+  }
+
+  /** DELETE: a company goes back to the platform's default (409 SETTINGS_IS_DEFAULT for it). */
+  private async resetSettings(kind: SettingsKind, actor: Actor) {
+    const owner = settingsOwner(actor);
+    if (owner === DEFAULT_SETTINGS)
+      throw new ConflictException(CODES.SETTINGS_IS_DEFAULT);
+    const { resource } = SETTINGS[kind];
+    if (!(await this.settingsRow(kind, owner))) return;
+    await this.repo.mutate(
+      resource,
+      (items) => {
+        const index = items.findIndex((item) => item.id === owner);
+        if (index >= 0) items.splice(index, 1);
+      },
+      adminEntry("DELETE", resource, owner, actor),
+    );
+  }
+
+  /** History of the caller's own settings row (empty while a company follows the default). */
+  async settingsHistory(kind: SettingsKind, actor: Actor) {
+    return historyOf(this.repo, SETTINGS[kind].resource, settingsOwner(actor));
+  }
+
+  /** The approval tiers a buyer's drafts are checked against, from the lowest value up. */
+  async approvalTiers(organizationId?: string): Promise<ApprovalTier[]> {
+    const { value } = await this.effective(
+      "approval-tiers",
+      organizationId,
+      DEFAULT_APPROVAL_TIERS,
+    );
+    return [...value].sort(byValue);
+  }
+
+  /** GET /templates/approval-tiers: the caller's tiers (`readSettings`). */
+  async getApprovalTiers(actor: Actor) {
+    const read = await this.readSettings(
+      "approval-tiers",
+      actor,
+      DEFAULT_APPROVAL_TIERS,
+    );
+    const { value, ...rest } = read;
+    return { ...rest, tiers: [...value].sort(byValue) };
+  }
+
+  /**
+   * PUT /templates/approval-tiers (`contract-templates:update`; ORG_ADMIN: their company's): the
+   * whole list. One tier starts at 0 (every contract has a tier), no two at the same value (422
+   * `tiers` TIER_ZERO_MISSING, TIER_DUPLICATE), and a higher value never allows a policy a lower
+   * one refuses (TIER_LOOSER_THAN_BELOW: a bigger contract is never checked less).
    */
   async setApprovalTiers(actor: Actor, input: SetApprovalTiersDto) {
     const tiers = input.tiers
@@ -691,24 +919,14 @@ export class CatalogService {
           [`tiers.${index}.policies`]: "TIER_LOOSER_THAN_BELOW",
         });
     });
-    await this.repo.mutate(
-      APPROVAL_TIER_ROWS,
-      (items) => {
-        const row = items.find((item) => item.id === APPROVAL_TIERS_ID);
-        if (!row) throw new NotFoundException(CODES.NOT_FOUND);
-        const version = Number(row.version);
-        if (version !== input.version)
-          throw new ConflictException(CODES.VERSION_CONFLICT);
-        Object.assign(row, {
-          tiers,
-          version: version + 1,
-          updatedAt: new Date().toISOString(),
-          updatedBy: actor.id,
-        });
-      },
-      adminEntry("UPDATE", APPROVAL_TIER_ROWS, APPROVAL_TIERS_ID, actor),
-    );
-    return this.getApprovalTiers();
+    await this.writeSettings("approval-tiers", actor, tiers, input.version);
+    return this.getApprovalTiers(actor);
+  }
+
+  /** DELETE /templates/approval-tiers: the company follows the platform's tiers again. */
+  async resetApprovalTiers(actor: Actor) {
+    await this.resetSettings("approval-tiers", actor);
+    return this.getApprovalTiers(actor);
   }
 
   /**
@@ -716,9 +934,17 @@ export class CatalogService {
    * changed the catalogue row and when, with the fields each write changed (404 NOT_FOUND for a
    * row that does not exist).
    */
-  async history(kind: keyof typeof CATALOG_ROWS, id: string) {
+  async history(
+    kind: keyof typeof CATALOG_ROWS,
+    id: string,
+    organizationId?: string,
+  ) {
     const resource = CATALOG_ROWS[kind];
-    if (!(await this.repo.list(resource)).some((row) => row.id === id))
+    if (
+      !(await this.repo.list(resource)).some(
+        (row) => row.id === id && visibleTo(organizationId)(row),
+      )
+    )
       throw new NotFoundException(CODES.NOT_FOUND);
     return historyOf(this.repo, resource, id);
   }
@@ -746,19 +972,24 @@ export class CatalogService {
         this.repo.list(MILESTONE_TYPE_ROWS),
         this.repo.list(CONTRACT_TEMPLATES),
       ]);
-    const row = rows.find(
-      (item) => item.id === id && (kind !== "workflows" || shared(item)),
+    if (kind === "evidence-types") platformOnly(actor);
+    const row = assertOwns(
+      actor,
+      rows.find((item) => item.id === id),
     );
-    if (!row) throw new NotFoundException(CODES.NOT_FOUND);
     const stages = (w: RecordEntity) => (w.stages ?? []) as StageRow[];
     const milestones = (d: RecordEntity) =>
       (d.milestones ?? []) as { type: string; eventTypes?: string[] }[];
     let used: boolean;
     if (kind === "workflows") {
-      const type = await this.type(String(row.contractType));
+      const type = await this.type(String(row.contractType), null);
       // A seed row is refused below for what it is; one made here may still be the default.
       const madeHere = (row.origin ?? "SEED") !== "SEED";
-      if (madeHere && type && defaultOf(type, workflows)?.id === id)
+      if (
+        madeHere &&
+        type &&
+        defaultOf(type, workflows, ownerOf(row))?.id === id
+      )
         throw new ConflictException("WORKFLOW_IS_DEFAULT");
       used =
         drafts.some((d) => d.workflowTemplate === id) ||
@@ -794,17 +1025,23 @@ export class CatalogService {
     );
   }
 
-  /** GET /templates/contract-types: the active types, the retired ones too for administrators. */
-  async listTypes(includeInactive = false) {
+  /**
+   * GET /templates/contract-types: the active types the company may use (shared and its own), the
+   * retired ones too for administrators.
+   */
+  async listTypes(includeInactive = false, organizationId?: string) {
     const [types, workflows] = await Promise.all([
       this.repo.list(CONTRACT_TYPE_ROWS),
       this.repo.list(MILESTONE_TEMPLATES),
     ]);
     return {
       contractTypes: types
-        .filter((row) => includeInactive || active(row))
+        .filter(
+          (row) =>
+            (includeInactive || active(row)) && visibleTo(organizationId)(row),
+        )
         .sort(byCode)
-        .map((row) => typeView(row, workflows)),
+        .map((row) => typeView(row, workflows, organizationId)),
     };
   }
 
@@ -813,14 +1050,15 @@ export class CatalogService {
    * milestone types of each (the catalogue, `milestone-types`), so the administration offers only
    * stages decision can release, and what a ticked milestone of each type starts with.
    */
-  async ruleSetOptions() {
+  async ruleSetOptions(organizationId?: string) {
     const [types, workflows, catalogue] = await Promise.all([
       this.repo.list(CONTRACT_TYPE_ROWS),
       this.repo.list(MILESTONE_TEMPLATES),
-      this.milestoneTypes(),
+      this.milestoneTypes(undefined, false, organizationId),
     ]);
     const releases = new Map<string, string>();
-    for (const row of [...types, ...workflows]) {
+    // The releases come from the shared rows: a company builds on the platform's rule sets.
+    for (const row of [...types, ...workflows].filter(shared)) {
       const ruleSet = configuredRuleSet(row);
       if (ruleSet && !releases.has(ruleSet.id))
         releases.set(ruleSet.id, ruleSet.version);
@@ -868,7 +1106,8 @@ export class CatalogService {
       createdAt: now,
       updatedAt: now,
       createdBy: actor.id,
-      organizationId: PLATFORM_ORG,
+      // The platform's staff add a shared type, a company's administrator one of its own.
+      organizationId: actor.organizationId,
       origin: "APP",
       name: input.name,
       description: input.description ?? "",
@@ -887,7 +1126,7 @@ export class CatalogService {
       adminEntry("CREATE", CONTRACT_TYPE_ROWS, String(row.id), actor),
     );
     await this.ensureCustomType(input.ruleSetId);
-    return typeView(row, []);
+    return typeView(row, [], actor.organizationId);
   }
 
   /**
@@ -901,8 +1140,7 @@ export class CatalogService {
     ) as Omit<UpdateContractTypeDto, "version">;
     const workflows = await this.repo.list(MILESTONE_TEMPLATES);
     const own = workflows.filter((w) => w.contractType === code);
-    const current = await this.type(code);
-    if (!current) throw new NotFoundException(CODES.NOT_FOUND);
+    const current = assertOwns(actor, await this.type(code, null));
     const movesRuleSet =
       changes.ruleSetId !== undefined &&
       (changes.ruleSetId !== current.ruleSetId ||
@@ -916,7 +1154,10 @@ export class CatalogService {
     if (
       changes.defaultWorkflowId !== undefined &&
       !own.some(
-        (w) => w.id === changes.defaultWorkflowId && shared(w) && active(w),
+        (w) =>
+          w.id === changes.defaultWorkflowId &&
+          ownerOf(w) === ownerOf(current) &&
+          active(w),
       )
     )
       throw unprocessable({ defaultWorkflowId: "INVALID_OPTION" });
@@ -938,7 +1179,7 @@ export class CatalogService {
       },
       adminEntry("UPDATE", CONTRACT_TYPE_ROWS, code, actor),
     );
-    return typeView(saved!, workflows);
+    return typeView(saved!, workflows, actor.organizationId);
   }
 
   /**
@@ -988,13 +1229,24 @@ export class CatalogService {
     const type = await this.requireActiveType(
       input.contractType,
       "contractType",
+      actor.organizationId,
     );
     const problems = this.stageProblems(
       input.stages,
-      await this.allowedTypes(String(type.ruleSetId)),
+      await this.allowedTypes(String(type.ruleSetId), actor.organizationId),
       await this.activeDocuments(),
     );
     if (Object.keys(problems).length) throw unprocessable(problems);
+    if (
+      input.copiedFrom &&
+      !(await this.repo.list(MILESTONE_TEMPLATES)).some(
+        (w) =>
+          w.id === input.copiedFrom &&
+          w.contractType === type.id &&
+          visibleTo(actor.organizationId)(w),
+      )
+    )
+      throw unprocessable({ copiedFrom: "INVALID_OPTION" });
     const now = new Date().toISOString();
     const row: RecordEntity = {
       id: input.id,
@@ -1002,8 +1254,8 @@ export class CatalogService {
       createdAt: now,
       updatedAt: now,
       createdBy: actor.id,
-      organizationId: PLATFORM_ORG,
-      copiedFrom: null,
+      organizationId: actor.organizationId,
+      copiedFrom: input.copiedFrom ?? null,
       origin: "APP",
       name: input.name,
       description: input.description ?? "",
@@ -1031,12 +1283,14 @@ export class CatalogService {
    */
   async updateWorkflow(actor: Actor, id: string, input: UpdateWorkflowDto) {
     const workflows = await this.repo.list(MILESTONE_TEMPLATES);
-    const current = workflows.find((w) => w.id === id && shared(w));
-    if (!current) throw new NotFoundException(CODES.NOT_FOUND);
+    const current = assertOwns(
+      actor,
+      workflows.find((w) => w.id === id),
+    );
     if (input.stages) {
       const problems = this.stageProblems(
         input.stages,
-        await this.allowedTypes(String(current.ruleSetId)),
+        await this.allowedTypes(String(current.ruleSetId), ownerOf(current)),
         // A document retired since may stay on the stages that already ask for it.
         [
           ...(await this.activeDocuments()),
@@ -1046,8 +1300,8 @@ export class CatalogService {
       if (Object.keys(problems).length) throw unprocessable(problems);
     }
     if (input.active === false) {
-      const type = await this.type(String(current.contractType));
-      if (type && defaultOf(type, workflows)?.id === id)
+      const type = await this.type(String(current.contractType), null);
+      if (type && defaultOf(type, workflows, ownerOf(current))?.id === id)
         throw unprocessable({ active: "WORKFLOW_IS_DEFAULT" });
     }
     let saved: RecordEntity | undefined;

@@ -10,6 +10,10 @@ export const CODES = {
   PENALTY_CAP: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT",
   TEMPLATE_UNAVAILABLE: "CONTRACT_TEMPLATE_UNAVAILABLE",
   VERSION_CONFLICT: "VERSION_CONFLICT",
+  /** The platform's default settings cannot go back to a default: they are it. */
+  SETTINGS_IS_DEFAULT: "SETTINGS_IS_DEFAULT",
+  /** Document types are the platform's: execution and decision must handle each one. */
+  EVIDENCE_TYPES_PLATFORM_ONLY: "EVIDENCE_TYPES_PLATFORM_ONLY",
   LOCKED: "CONTRACT_LOCKED",
   NOT_FOUND: "RECORD_NOT_FOUND",
   SIGNER_COUNT: "SIGNER_COUNT",
