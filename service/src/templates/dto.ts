@@ -83,6 +83,11 @@ export class CreateTemplateDto {
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
+/** PUT /templates/{id}/hidden: the caller's company hides a shared template, or shows it again. */
+export class SetTemplateHiddenDto {
+  @IsBoolean() hidden!: boolean;
+}
+
 /** GET /templates: administrators may ask for retired templates too. */
 export class ListTemplatesDto {
   @IsOptional()

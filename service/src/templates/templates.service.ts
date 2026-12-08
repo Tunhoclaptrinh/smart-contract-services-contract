@@ -12,7 +12,7 @@ import {
   contractTemplateSeeds,
 } from "./seed";
 import { configuredRuleSet, upgradeTemplateRuleSet } from "./rule-sets";
-import { assertOwns, CatalogService, workflowView } from "./catalog";
+import { assertOwns, CatalogService, ownerOf, workflowView } from "./catalog";
 import type { CreateTemplateDto, UpdateTemplateDto } from "./dto";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { CODES, unprocessable } from "../contracts/errors";
@@ -24,16 +24,24 @@ const visibleTo = (actor: Actor) => (row: RecordEntity) =>
   row.organizationId === PLATFORM_ORG ||
   row.organizationId === actor.organizationId;
 
+/** A shared template the caller's company hid from its drafters (`hiddenFor`). */
+const hiddenFor = (row: RecordEntity, organizationId: string) =>
+  ((row.hiddenFor ?? []) as string[]).includes(organizationId);
+
 /** Percents are stored with a dot and two decimals ("8" → "8.00"), as drafts store them. */
 const percent = (value: string) => {
   const [whole, fraction = ""] = value.replace(",", ".").split(".");
   return `${BigInt(whole)}.${fraction.padEnd(2, "0")}`;
 };
 
-/** A template as GET /templates and the administration show it. */
-const templateView = (row: RecordEntity) => ({
+/**
+ * A template as GET /templates and the administration show it: whose it is (`organizationId`,
+ * `OPS` for a shared one) and, for the caller's company, whether it hid a shared one.
+ */
+const templateView = (row: RecordEntity, organizationId?: string) => ({
   id: row.id,
   organizationId: row.organizationId ?? PLATFORM_ORG,
+  hidden: organizationId ? hiddenFor(row, organizationId) : false,
   code: row.code ?? row.id,
   version: row.version,
   name: row.name,
@@ -97,7 +105,11 @@ export class TemplatesService {
   /** An active contract template the caller may draft from, or undefined. */
   async activeTemplate(actor: Actor, id: string) {
     return (await this.repo.list(CONTRACT_TEMPLATES)).find(
-      (row) => row.id === id && row.active === true && visibleTo(actor)(row),
+      (row) =>
+        row.id === id &&
+        row.active === true &&
+        visibleTo(actor)(row) &&
+        !hiddenFor(row, actor.organizationId),
     );
   }
 
@@ -155,10 +167,13 @@ export class TemplatesService {
       contractTemplates: templates
         .filter(
           (row) =>
-            (includeInactive || row.active === true) && visibleTo(actor)(row),
+            visibleTo(actor)(row) &&
+            // Drafting sees the active templates its company did not hide; the administration all.
+            (includeInactive ||
+              (row.active === true && !hiddenFor(row, actor.organizationId))),
         )
         .sort(byId)
-        .map(templateView),
+        .map((row) => templateView(row, actor.organizationId)),
       workflows: workflows
         .filter(
           (row) =>
@@ -259,7 +274,7 @@ export class TemplatesService {
       },
       adminEntry("CREATE", CONTRACT_TEMPLATES, String(row.id), actor),
     );
-    return templateView(row);
+    return templateView(row, actor.organizationId);
   }
 
   /**
@@ -284,6 +299,34 @@ export class TemplatesService {
    * DELETE /templates/{id} (`contract-templates:delete`): a template made here that no draft was
    * started from (409 SEED_NOT_DELETABLE, STILL_IN_USE otherwise: retire it instead).
    */
+  /**
+   * PUT /templates/{id}/hidden: a company hides a shared template from its drafters, or shows it
+   * again. The template stays for every other company and for the drafts that already use it; it
+   * does not change, so its version stays. A company's own template is retired instead (409
+   * TEMPLATE_NOT_SHARED), as is a shared one by the platform.
+   */
+  async setHidden(actor: Actor, id: string, hidden: boolean) {
+    let saved: RecordEntity | undefined;
+    await this.repo.mutate(
+      CONTRACT_TEMPLATES,
+      (items) => {
+        const row = items.find(
+          (item) => item.id === id && visibleTo(actor)(item),
+        );
+        if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+        if (ownerOf(row) === actor.organizationId)
+          throw new ConflictException(CODES.TEMPLATE_NOT_SHARED);
+        const others = ((row.hiddenFor ?? []) as string[]).filter(
+          (org) => org !== actor.organizationId,
+        );
+        row.hiddenFor = hidden ? [...others, actor.organizationId] : others;
+        saved = row;
+      },
+      adminEntry("UPDATE", CONTRACT_TEMPLATES, id, actor),
+    );
+    return templateView(saved!, actor.organizationId);
+  }
+
   async remove(actor: Actor, id: string) {
     const [rows, drafts] = await Promise.all([
       this.repo.list(CONTRACT_TEMPLATES),
@@ -374,6 +417,6 @@ export class TemplatesService {
       },
       adminEntry("UPDATE", CONTRACT_TEMPLATES, id, actor),
     );
-    return templateView(saved!);
+    return templateView(saved!, actor.organizationId);
   }
 }

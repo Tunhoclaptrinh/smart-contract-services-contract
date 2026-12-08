@@ -45,6 +45,8 @@ export const CODES = {
   APPROVAL_POLICY_TOO_WEAK: "APPROVAL_POLICY_TOO_WEAK",
   /** POST /templates with a code another template already has. */
   TEMPLATE_CODE_TAKEN: "TEMPLATE_CODE_TAKEN",
+  /** Hiding a template that is not a shared one: the company retires its own instead. */
+  TEMPLATE_NOT_SHARED: "TEMPLATE_NOT_SHARED",
   RULE_SET_UNAVAILABLE: "RULE_SET_UNAVAILABLE",
   PARTY_NAME_UNAVAILABLE: "PARTY_NAME_UNAVAILABLE",
 } as const;

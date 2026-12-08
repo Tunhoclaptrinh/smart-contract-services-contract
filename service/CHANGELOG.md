@@ -12,6 +12,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): a company hides a shared contract template from its drafters** — `PUT /templates/{id}/hidden` `{ hidden }` (ORG_ADMIN): mẫu chung bị ẩn không còn trong `GET /templates` của người soạn công ty đó và không tạo được nháp (409 `CONTRACT_TEMPLATE_UNAVAILABLE`); công ty khác, nháp đã dùng không đổi, version giữ nguyên; danh sách quản trị trả `hidden: true`. Mẫu của chính công ty: 409 `TEMPLATE_NOT_SHARED` (ngừng dùng thay vì ẩn). Test trong `service/test/templates-admin.test.mjs`
+
 - **feat(contract): terms beyond the playbook need a legal reviewer before signature** — `POST /contracts/{id}/deviation-review` (LEGAL_REVIEWER hoặc ADMIN_AUDITOR của bên mua, là thành viên, không phải người soạn) với `decision` APPROVE hoặc REJECT; REJECT bắt buộc `note` (422 `REASON_REQUIRED`). Còn điều khoản `UNACCEPTABLE` chưa được duyệt thì `SEND_TO_SIGN` 422 `DEVIATION_APPROVAL_REQUIRED`; sửa điều khoản thì duyệt lại. `GET /contracts/{id}` cho bên mua thêm `deviationRequired`, `deviationReview` (quyết định mới nhất), `deviationReviews` (mọi quyết định), `approvalTiers`. 403 `DEVIATION_SELF_APPROVAL`, 409 `NO_DEVIATION`. Test trong `service/test/contracts.test.mjs`
 
 - **feat(contract): one playbook per contract type** — `/templates/term-standards` (GET, PUT, DELETE, history) nhận `?type=<loại HĐ>`: bộ chuẩn riêng của loại, thiếu thì theo bộ chung của công ty, rồi của nền tảng; bản nháp so với bộ của loại mình; GET trả `customTypes`; 422 `INVALID_OPTION` cho loại công ty không dùng. Điều khoản chuẩn có `note` (hướng dẫn cho người soạn). Test trong `service/test/catalog.test.mjs`
