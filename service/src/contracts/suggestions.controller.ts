@@ -7,7 +7,7 @@ import {
   Post,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import { RequirePermission } from "@sc/nest-common";
+import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { CatalogService } from "../templates/catalog";
 import { unprocessable } from "./errors";
 import {
@@ -40,10 +40,17 @@ export class SuggestionsController {
   @Post("milestone-suggestions")
   @HttpCode(200)
   @RequirePermission("contracts:draft-write")
-  async create(@Body() body: MilestoneSuggestionsDto) {
+  async create(
+    @CurrentUser() actor: Actor,
+    @Body() body: MilestoneSuggestionsDto,
+  ) {
     if (!readerAvailable())
       throw new ServiceUnavailableException(READER_UNAVAILABLE);
-    const { contractTypes: active } = await this.catalog.listTypes();
+    // The types the company may use: the shared ones and its own.
+    const { contractTypes: active } = await this.catalog.listTypes(
+      false,
+      actor.organizationId,
+    );
     const picked = body.type
       ? active.find((row) => row.code === body.type)
       : undefined;
@@ -55,7 +62,11 @@ export class SuggestionsController {
       ),
     ];
     const [rows, documents] = await Promise.all([
-      Promise.all(sets.map((id) => this.catalog.milestoneTypes(id))),
+      Promise.all(
+        sets.map((id) =>
+          this.catalog.milestoneTypes(id, false, actor.organizationId),
+        ),
+      ),
       this.catalog.evidenceByCode(),
     ]);
     const bySet = new Map(sets.map((id, at) => [id, rows[at]]));

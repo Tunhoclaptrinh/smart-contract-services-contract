@@ -310,7 +310,11 @@ export class ContractsService {
 
   /** POST /contracts: a draft of the caller's company from an active template (BR-A05 checked). */
   async create(actor: Actor, input: CreateContractDto) {
-    await this.templates.catalog.requireActiveType(input.type);
+    await this.templates.catalog.requireActiveType(
+      input.type,
+      "type",
+      actor.organizationId,
+    );
     const template = await this.templates.activeTemplate(
       actor,
       input.templateId,
@@ -361,11 +365,12 @@ export class ContractsService {
       startDate: input.startDate,
       endDate: input.endDate,
     };
-    const problems = termProblems(
-      actor,
-      terms,
-      await this.templates.catalog.approvalTiers(),
+    // The company's tiers as they are now: later edits of them do not move this draft (SAP, Coupa
+    // keep the approval rules a document started with).
+    const approvalTiers = await this.templates.catalog.approvalTiers(
+      actor.organizationId,
     );
+    const problems = termProblems(actor, terms, approvalTiers);
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     // The milestone template the drafter chose, else the template's, else the type's default.
@@ -374,6 +379,7 @@ export class ContractsService {
       input.workflowId,
       undefined,
       typeof template.workflowId === "string" ? template.workflowId : undefined,
+      actor.organizationId,
     );
 
     const now = new Date().toISOString();
@@ -430,6 +436,7 @@ export class ContractsService {
             signerRoles: template.signerRoles,
           },
           workflowTemplate: workflow.id,
+          approvalTiers,
           removedMilestones: [],
           milestones: cutMilestones(
             workflow.stages as Stage[],
@@ -527,11 +534,29 @@ export class ContractsService {
   async get(actor: Actor, id: string) {
     const row = await this.visible(actor, id);
     const ruleSet = await this.contractRuleSet(row);
-    return this.view({
-      ...row,
-      ruleSetId: ruleSet.id,
-      ruleSetVersion: ruleSet.version,
-    });
+    return {
+      ...this.view({
+        ...row,
+        ruleSetId: ruleSet.id,
+        ruleSetVersion: ruleSet.version,
+      }),
+      // The buyer's approval tiers are internal: only the buyer's people see them.
+      ...(partyOf(actor, row) === "BUYER" && (await this.buyerView(row))),
+    };
+  }
+
+  /** What only the buyer sees: the approval tiers its draft started with. */
+  private async buyerView(row: RecordEntity) {
+    return {
+      approvalTiers: (row.approvalTiers ?? null) as ApprovalTier[] | null,
+    };
+  }
+
+  /** The tiers the draft started with; a draft from before they were kept uses the company's. */
+  private async tiersOf(row: RecordEntity): Promise<ApprovalTier[]> {
+    return Array.isArray(row.approvalTiers)
+      ? (row.approvalTiers as ApprovalTier[])
+      : this.templates.catalog.approvalTiers(String(row.organizationId));
   }
 
   /**
@@ -561,7 +586,11 @@ export class ContractsService {
     const typeChanged =
       changes.type !== undefined && changes.type !== current.type;
     if (typeChanged)
-      await this.templates.catalog.requireActiveType(changes.type!);
+      await this.templates.catalog.requireActiveType(
+        changes.type!,
+        "type",
+        String(current.organizationId),
+      );
     const terms: Record<string, unknown> = { ...current, ...changes };
     // Another template: checked like a new draft's (active, the version read), copied again below.
     const switching =
@@ -589,11 +618,7 @@ export class ContractsService {
           )
         : await this.contractRuleSet(current);
     if (!ruleSet) throw unprocessable({ ruleSetId: "INVALID_OPTION" });
-    const problems = termProblems(
-      actor,
-      terms,
-      await this.templates.catalog.approvalTiers(),
-    );
+    const problems = termProblems(actor, terms, await this.tiersOf(current));
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const recut =
@@ -614,6 +639,8 @@ export class ContractsService {
           current.workflowTemplate
             ? String(current.workflowTemplate)
             : undefined,
+          undefined,
+          String(current.organizationId),
         )
       : undefined;
 
@@ -691,7 +718,11 @@ export class ContractsService {
       current.ruleSetId ??
         (current.templateSnapshot as { ruleSetId?: string })?.ruleSetId,
     );
-    const types = await this.templates.catalog.milestoneTypes(ruleSetId);
+    const types = await this.templates.catalog.milestoneTypes(
+      ruleSetId,
+      false,
+      String(current.organizationId),
+    );
     const defaults = (type: string) => {
       const row = types.find((item) => item.type === type);
       return row
@@ -832,7 +863,7 @@ export class ContractsService {
       current,
       input,
       await this.templates.catalog.sideOf(),
-      await this.templates.catalog.approvalTiers(),
+      await this.tiersOf(current),
     );
 
     // The outbox is written in the same transaction: the event exists if and only if the step does.

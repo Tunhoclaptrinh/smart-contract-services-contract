@@ -162,7 +162,9 @@ paths:
       summary: Contract types (name, rule set, default milestone template)
       description: >
         The kinds of contract a draft may be, managed as data. Any signed-in user reads the
-        active ones; `includeInactive=true` is for the administration (`contract-templates:update`).
+        active ones their company may use: the shared ones and its own (`organizationId`, added by
+        its ORG_ADMIN on a platform rule set, as milestone types and workflows are);
+        `includeInactive=true` is for the administration (`contract-templates:update`).
       parameters:
         - { name: includeInactive, in: query, schema: { type: boolean } }
       responses:
@@ -281,17 +283,22 @@ paths:
   /templates/approval-tiers:
     get:
       tags: [templates]
-      summary: Approval tiers by contract value (any signed-in user)
+      summary: Approval tiers by contract value of the caller's company (any signed-in user)
       description: >
         Which approval policies a contract may choose by its value: the tier with the highest
-        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against it
-        (422 APPROVAL_POLICY_TOO_WEAK). Before any edit: every policy up to 1,000,000,000 VND,
-        DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
+        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against the
+        buyer company's tiers (422 APPROVAL_POLICY_TOO_WEAK). A company's people read its own
+        tiers; while it has none (`inherited`, `version` 0) it follows the platform's, sent as
+        `default`. The platform's staff read and edit the platform's (`id` DEFAULT). Before any
+        edit: every policy up to 1,000,000,000 VND, DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
       responses:
         "200": { $ref: "#/components/responses/ApprovalTiers" }
     put:
       tags: [templates]
-      summary: Replace the approval tiers at the version read (contract-templates:update)
+      summary: Replace the caller's approval tiers at the version read (contract-templates:update)
+      description: >
+        A company's administrator (ORG_ADMIN) sets its company's, sending version 0 the first
+        time; the system administrator the platform's.
       requestBody:
         required: true
         content:
@@ -305,7 +312,7 @@ paths:
                   minItems: 1
                   maxItems: 6
                   items: { $ref: "#/components/schemas/ApprovalTier" }
-                version: { type: integer, minimum: 1 }
+                version: { type: integer, minimum: 0 }
       responses:
         "200": { $ref: "#/components/responses/ApprovalTiers" }
         "400": { $ref: "#/components/responses/Invalid" }
@@ -320,10 +327,21 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "TIER_ZERO_MISSING (at tiers: no tier at 0), TIER_DUPLICATE (two tiers at one value), TIER_LOOSER_THAN_BELOW (at tiers.{i}.policies: a higher value allows a policy a lower one refuses)",
           }
+    delete:
+      tags: [templates]
+      summary: The company follows the platform's approval tiers again (contract-templates:update)
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SETTINGS_IS_DEFAULT (the platform's own tiers)",
+          }
   /templates/approval-tiers/history:
     get:
       tags: [templates]
-      summary: History of the approval tiers (who changed them, when, before and after)
+      summary: History of the caller's approval tiers (who changed them, when, before and after)
       description: >
         `contract-templates:update`. Read from the sealed audit log, newest first.
       responses:
@@ -524,8 +542,9 @@ paths:
       tags: [templates]
       summary: Add a document type (milestone-templates:create)
       description: >
-        Execution (TV3) and decision (TV5) must know the code before a milestone asking for it can
-        be released; the contract package carries only the code.
+        Execution (TV4) and decision (TV5) must know the code before a milestone asking for it can
+        be released; the contract package carries only the code. The platform's staff only: a
+        company picks document types but adds none (403 EVIDENCE_TYPES_PLATFORM_ONLY).
       requestBody:
         required: true
         content:
@@ -616,6 +635,9 @@ paths:
       tags: [templates]
       summary: Add a milestone template of a type (milestone-templates:create)
       description: >
+        The platform's staff add a shared one; a company's administrator (ORG_ADMIN) one of its
+        own, of a type it may use, optionally `copiedFrom` a shared workflow of that type. Other
+        companies never see it; only its owner changes or deletes it (404 otherwise).
         Stages numbered 1..n, shares totalling 100.00, due offsets that never go back, documents
         from the catalogue, milestone types the type's rule set scores; the rule set is the type's.
       requestBody:
@@ -2321,6 +2343,14 @@ components:
           properties:
             ruleSetId: { type: string }
             ruleSetVersion: { type: string, readOnly: true }
+            approvalTiers:
+              type: [array, "null"]
+              readOnly: true
+              description: >
+                Buyer only: the company's approval tiers as they were when the draft was created;
+                edits and transitions are checked against them (null for an older draft, which
+                follows the company's current tiers)
+              items: { $ref: "#/components/schemas/ApprovalTier" }
             buyerName: { type: [string, "null"], readOnly: true }
             supplierName: { type: [string, "null"] }
             packageMetadata: { $ref: "#/components/schemas/PackageMetadata" }
@@ -2417,10 +2447,20 @@ components:
               - properties:
                   data:
                     type: object
-                    required: [id, version, tiers]
+                    required: [id, version, tiers, inherited]
                     properties:
-                      id: { type: string, example: DEFAULT }
-                      version: { type: integer }
+                      id:
+                        type: string
+                        example: DEFAULT
+                        description: DEFAULT for the platform, else the company's id
+                      version:
+                        type: integer
+                        description: 0 while the company follows the platform's
+                      inherited: { type: boolean }
+                      default:
+                        type: array
+                        description: The platform's tiers (a company's read only)
+                        items: { $ref: "#/components/schemas/ApprovalTier" }
                       tiers:
                         type: array
                         items: { $ref: "#/components/schemas/ApprovalTier" }

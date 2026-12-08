@@ -45,11 +45,12 @@ export class TemplatesController {
     return this.templates.create(actor, body);
   }
 
-  // Approval tiers by contract value: read by drafting (any signed-in user), set by the system
-  // administrator. Declared before ":id/history" so "approval-tiers" is never read as a template id.
+  // A company's approval tiers by contract value, read by its drafting and set by its
+  // administrator (ORG_ADMIN), the platform's default by the system administrator
+  // (`settingsOwner`). Declared before ":id" so their paths are never read as a template id.
   @Get("approval-tiers")
-  approvalTiers() {
-    return this.templates.catalog.getApprovalTiers();
+  approvalTiers(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.getApprovalTiers(actor);
   }
 
   @Put("approval-tiers")
@@ -61,10 +62,16 @@ export class TemplatesController {
     return this.templates.catalog.setApprovalTiers(actor, body);
   }
 
+  @Delete("approval-tiers")
+  @RequirePermission("contract-templates:update")
+  resetApprovalTiers(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.resetApprovalTiers(actor);
+  }
+
   @Get("approval-tiers/history")
   @RequirePermission("contract-templates:update")
-  approvalTierHistory() {
-    return this.templates.catalog.history("approval-tiers", "DEFAULT");
+  approvalTierHistory(@CurrentUser() actor: Actor) {
+    return this.templates.catalog.settingsHistory("approval-tiers", actor);
   }
 
   @Delete(":id")
@@ -76,8 +83,8 @@ export class TemplatesController {
 
   @Get(":id/history")
   @RequirePermission("contract-templates:update")
-  history(@Param("id") id: string) {
-    return this.templates.history(id);
+  history(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.templates.history(actor, id);
   }
 
   @Patch(":id")

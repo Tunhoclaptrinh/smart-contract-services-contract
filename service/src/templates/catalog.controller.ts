@@ -47,7 +47,7 @@ export class CatalogController {
   listTypes(@CurrentUser() actor: Actor, @Query() query: ListTemplatesDto) {
     if (query.includeInactive && !can(actor.role, "contract-templates:update"))
       throw new ForbiddenException(CODES.FORBIDDEN);
-    return this.catalog.listTypes(query.includeInactive);
+    return this.catalog.listTypes(query.includeInactive, actor.organizationId);
   }
 
   @Post("contract-types")
@@ -97,31 +97,31 @@ export class CatalogController {
   // Who changed a catalogue row, when, and which fields: for whoever may edit that row.
   @Get("contract-types/:id/history")
   @RequirePermission("contract-templates:update")
-  typeHistory(@Param("id") id: string) {
-    return this.catalog.history("contract-types", id);
+  typeHistory(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.catalog.history("contract-types", id, actor.organizationId);
   }
 
   @Get("milestone-types/:id/history")
   @RequirePermission("milestone-templates:update")
-  milestoneTypeHistory(@Param("id") id: string) {
-    return this.catalog.history("milestone-types", id);
+  milestoneTypeHistory(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.catalog.history("milestone-types", id, actor.organizationId);
   }
 
   @Get("evidence-types/:id/history")
   @RequirePermission("milestone-templates:update")
-  evidenceTypeHistory(@Param("id") id: string) {
-    return this.catalog.history("evidence-types", id);
+  evidenceTypeHistory(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.catalog.history("evidence-types", id, actor.organizationId);
   }
 
   @Get("workflows/:id/history")
   @RequirePermission("milestone-templates:update")
-  workflowHistory(@Param("id") id: string) {
-    return this.catalog.history("workflows", id);
+  workflowHistory(@CurrentUser() actor: Actor, @Param("id") id: string) {
+    return this.catalog.history("workflows", id, actor.organizationId);
   }
 
   @Get("rule-sets")
-  ruleSets() {
-    return this.catalog.ruleSetOptions();
+  ruleSets(@CurrentUser() actor: Actor) {
+    return this.catalog.ruleSetOptions(actor.organizationId);
   }
 
   @Get("milestone-types")
@@ -132,6 +132,7 @@ export class CatalogController {
     if (query.includeInactive && !can(actor.role, "milestone-templates:update"))
       throw new ForbiddenException(CODES.FORBIDDEN);
     return this.catalog.listMilestoneTypes(
+      actor,
       query.ruleSetId,
       query.includeInactive,
     );
