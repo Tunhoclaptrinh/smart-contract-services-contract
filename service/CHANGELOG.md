@@ -5,6 +5,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): one playbook per contract type** — `/templates/term-standards` (GET, PUT, DELETE, history) nhận `?type=<loại HĐ>`: bộ chuẩn riêng của loại, thiếu thì theo bộ chung; bản nháp so với bộ của loại mình; 422 `INVALID_OPTION` cho loại công ty không dùng. Test trong `service/test/catalog.test.mjs`
+
 - **feat(contract): let each company keep its own playbook of standard terms** — collection `term-standards`, `GET /templates/term-standards` (`contract-templates:read`), `PUT`, `DELETE`, `GET /templates/term-standards/history` (`contract-templates:update`). Mỗi điều khoản (phạt chậm/ngày, trần phạt, ngày ân hạn, thời hạn thanh toán) có mức chuẩn và mức chấp nhận được; `GET /contracts/{id}` trả `termWarnings` cho bên mua: `REVIEW` (giữa hai mức), `UNACCEPTABLE` (vượt mức chấp nhận). Chỉ cảnh báo, không chặn, như playbook của Ironclad, Harvey. Mỗi điều khoản có thể kèm `note` (hướng dẫn cho người soạn). 422 `TERM_DUPLICATE`, `TERM_FALLBACK_STRICTER`. Test trong `service/test/catalog.test.mjs`
 
 - **feat(contract): each company sets its own approval tiers** — `GET`, `PUT /templates/approval-tiers` đọc, ghi dòng của công ty người gọi (ORG_ADMIN); chưa đặt thì trả bộ của nền tảng với `inherited: true`, `version` 0, PUT `version` 0 tạo dòng riêng; `DELETE /templates/approval-tiers` quay về mặc định (409 `SETTINGS_IS_DEFAULT` với dòng nền tảng). Hợp đồng dùng mức duyệt của công ty bên mua; bản nháp giữ mức duyệt của lúc tạo (`approvalTiers`, bên mua thấy trong `GET /contracts/{id}`). Test trong `service/test/catalog.test.mjs`

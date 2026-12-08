@@ -348,6 +348,8 @@ paths:
         "200": { $ref: "#/components/responses/History" }
         "403": { $ref: "#/components/responses/Problem" }
   /templates/term-standards:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
     get:
       tags: [templates]
       summary: The caller's company playbook of standard terms (contract-templates:read)
@@ -356,10 +358,17 @@ paths:
         (penaltyRatePct, maxPenaltyPct, paymentTermDays: at least; graceDays: at most). A draft
         term that misses the standard needs review, one beyond the fallback is unacceptable
         (`termWarnings` on GET /contracts/{id}, the buyer's people only). Flagged, never refused.
-        Inherited from the platform while the company has none (`version` 0).
+        Inherited from the platform while the company has none (`version` 0). With `type`, one
+        contract type's playbook (Ironclad keeps one per contract type); a draft is compared
+        with the playbook of its type.
       responses:
         "200": { $ref: "#/components/responses/TermStandards" }
         "403": { $ref: "#/components/responses/Problem" }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION (at type)",
+          }
     put:
       tags: [templates]
       summary: Replace the caller's playbook at the version read (contract-templates:update)
@@ -388,7 +397,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "TERM_DUPLICATE (at standards: one term twice), TERM_FALLBACK_STRICTER (at standards.{i}.fallback: stricter than its standard)",
+            description: "INVALID_OPTION (at type), TERM_DUPLICATE (at standards: one term twice), TERM_FALLBACK_STRICTER (at standards.{i}.fallback: stricter than its standard)",
           }
     delete:
       tags: [templates]
@@ -399,9 +408,11 @@ paths:
         "409":
           {
             $ref: "#/components/responses/Problem",
-            description: "SETTINGS_IS_DEFAULT",
+            description: "SETTINGS_IS_DEFAULT (the platform's general playbook)",
           }
   /templates/term-standards/history:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
     get:
       tags: [templates]
       summary: History of the caller's playbook
@@ -1313,6 +1324,16 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
+    PlaybookType:
+      name: type
+      in: query
+      required: false
+      description: >
+        A contract type code: the playbook of that type (row `<owner>:<type>`), which falls back
+        to the company's general one, then the platform's for the type, then the platform's.
+        Omit for the general playbook. 422 INVALID_OPTION at `type` for a type the company does
+        not use.
+      schema: { type: string }
     ContractId:
       name: id
       in: path
@@ -2583,6 +2604,13 @@ components:
                       id: { type: string }
                       version: { type: integer }
                       inherited: { type: boolean }
+                      type:
+                        type: [string, "null"]
+                        description: the contract type read, null for the general playbook
+                      customTypes:
+                        type: array
+                        items: { type: string }
+                        description: the types the caller's company (or the platform) set a playbook of their own for
                       standards:
                         type: array
                         items: { $ref: "#/components/schemas/TermStandard" }

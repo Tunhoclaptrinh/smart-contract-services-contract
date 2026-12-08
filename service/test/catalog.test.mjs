@@ -997,6 +997,64 @@ test("a company's playbook flags the terms of its drafts that miss the standard,
   );
 });
 
+test("a contract type may have its own playbook, else the company's general one applies", async () => {
+  const path = (type) => `/templates/term-standards?type=${type}`;
+  const general = await json(
+    await call("GET", path("SOFTWARE_IMPLEMENTATION"), orgAdmin),
+  );
+  assert.equal(general.id, "B010:SOFTWARE_IMPLEMENTATION");
+  assert.equal(general.type, "SOFTWARE_IMPLEMENTATION");
+  assert.equal(general.inherited, true);
+  assert.equal(general.version, 0);
+  // Software projects pay later: a 10-day term is fine there, still unacceptable elsewhere.
+  const saved = await call("PUT", path("SOFTWARE_IMPLEMENTATION"), orgAdmin, {
+    version: 0,
+    standards: [{ field: "paymentTermDays", standard: "10", fallback: "7" }],
+  });
+  assert.equal(saved.status, 200, JSON.stringify(await saved.clone().json()));
+  const own = await json(saved);
+  assert.equal(own.inherited, false);
+  assert.deepEqual(
+    own.default.map((s) => s.field).includes("paymentTermDays"),
+    true,
+  );
+  assert.deepEqual(own.customTypes, ["SOFTWARE_IMPLEMENTATION"]);
+  const warn = async (type) => {
+    const res = await call(
+      "POST",
+      "/contracts",
+      owner,
+      draft({ type, paymentTermDays: 10, latePaymentRatePct: "0.05" }),
+    );
+    assert.equal(res.status, 201, JSON.stringify(await res.clone().json()));
+    const made = await json(res);
+    const view = await json(await call("GET", `/contracts/${made.id}`, owner));
+    return view.termWarnings.map((w) => w.field);
+  };
+  assert.deepEqual(await warn("SOFTWARE_IMPLEMENTATION"), []);
+  assert.deepEqual(await warn("GOODS_SUPPLY"), ["paymentTermDays"]);
+  // Each type keeps its own history; an unknown type is refused.
+  const entries = await json(
+    await call(
+      "GET",
+      "/templates/term-standards/history?type=SOFTWARE_IMPLEMENTATION",
+      orgAdmin,
+    ),
+  );
+  assert.equal(entries.entries[0].action, "CREATE");
+  const unknown = await call("GET", path("NO_SUCH_TYPE"), orgAdmin);
+  assert.equal(unknown.status, 422);
+  assert.deepEqual((await unknown.json()).errors, [
+    { field: "type", code: "INVALID_OPTION" },
+  ]);
+  // Back to the general playbook.
+  const reset = await json(
+    await call("DELETE", path("SOFTWARE_IMPLEMENTATION"), orgAdmin),
+  );
+  assert.equal(reset.inherited, true);
+  assert.deepEqual(await warn("SOFTWARE_IMPLEMENTATION"), ["paymentTermDays"]);
+});
+
 test("a company's administrator keeps its own types, milestone types and workflows, unseen by others", async () => {
   // Its own contract type, on a rule set of the platform.
   const type = await call("POST", "/templates/contract-types", orgAdmin, {

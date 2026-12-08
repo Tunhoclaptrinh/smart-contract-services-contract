@@ -558,7 +558,10 @@ export class ContractsService {
   private async playbook(row: RecordEntity) {
     return termWarnings(
       row as Partial<Record<StandardField, string | number | null>>,
-      await this.templates.catalog.termStandards(String(row.organizationId)),
+      await this.templates.catalog.termStandards(
+        String(row.organizationId),
+        String(row.type),
+      ),
     );
   }
 

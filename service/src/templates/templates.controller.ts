@@ -75,10 +75,11 @@ export class TemplatesController {
     return this.templates.catalog.settingsHistory("approval-tiers", actor);
   }
 
+  // `?type=` reads or sets the playbook of one contract type (else the company's general one).
   @Get("term-standards")
   @RequirePermission("contract-templates:read")
-  termStandards(@CurrentUser() actor: Actor) {
-    return this.templates.catalog.getTermStandards(actor);
+  termStandards(@CurrentUser() actor: Actor, @Query("type") type?: string) {
+    return this.templates.catalog.getTermStandards(actor, type || undefined);
   }
 
   @Put("term-standards")
@@ -86,20 +87,35 @@ export class TemplatesController {
   setTermStandards(
     @CurrentUser() actor: Actor,
     @Body() body: SetTermStandardsDto,
+    @Query("type") type?: string,
   ) {
-    return this.templates.catalog.setTermStandards(actor, body);
+    return this.templates.catalog.setTermStandards(
+      actor,
+      body,
+      type || undefined,
+    );
   }
 
   @Delete("term-standards")
   @RequirePermission("contract-templates:update")
-  resetTermStandards(@CurrentUser() actor: Actor) {
-    return this.templates.catalog.resetTermStandards(actor);
+  resetTermStandards(
+    @CurrentUser() actor: Actor,
+    @Query("type") type?: string,
+  ) {
+    return this.templates.catalog.resetTermStandards(actor, type || undefined);
   }
 
   @Get("term-standards/history")
   @RequirePermission("contract-templates:update")
-  termStandardHistory(@CurrentUser() actor: Actor) {
-    return this.templates.catalog.settingsHistory("term-standards", actor);
+  termStandardHistory(
+    @CurrentUser() actor: Actor,
+    @Query("type") type?: string,
+  ) {
+    return this.templates.catalog.settingsHistory(
+      "term-standards",
+      actor,
+      type || undefined,
+    );
   }
 
   @Delete(":id")
