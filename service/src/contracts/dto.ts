@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -36,6 +37,8 @@ export type ContractType = string;
 /** The shape of a type code; whether it exists is the service's check (422 INVALID_OPTION). */
 export const CONTRACT_TYPE_CODE = /^[A-Z][A-Z0-9_]{1,39}$/;
 /** The shape of a milestone template (workflow) id. */
+/** A Vietnamese tax code (mã số thuế): 10 digits, or 10 and a 3-digit branch. */
+export const TAX_CODE = /^\d{10}(-\d{3})?$/;
 export const WORKFLOW_ID = /^[A-Z][A-Z0-9_]{1,59}$/;
 export const APPROVAL_POLICIES = [
   "AUTO_IF_ALL_CONDITIONS",
@@ -90,6 +93,18 @@ export class DocumentRefDto {
   @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
   @IsIn(["PDF", "DOCX"]) kind!: "PDF" | "DOCX";
   @IsInt() @Min(0) @Max(DOCUMENT_MAX_BYTES) size!: number;
+}
+
+/**
+ * A supplier company with no account yet, as the contract names it: the draft keeps it until a
+ * company with the same tax code registers (event `organization.registered`) or the drafter picks
+ * one; the draft cannot go to the supplier before that.
+ */
+export class PendingSupplierDto {
+  @IsString() @IsNotEmpty() @MaxLength(250) name!: string;
+  /** Vietnamese tax code: 10 digits, or 10 and a 3-digit branch ("0312345678-001"). */
+  @IsString() @Matches(TAX_CODE) taxCode!: string;
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
 
 export class SignerDto {
@@ -150,7 +165,12 @@ export class CreateContractDto extends ContractTermsDto {
   @IsString() @Matches(CONTRACT_TYPE_CODE) type!: ContractType;
   /** One of the type's milestone templates; the type's default when left out. */
   @IsOptional() @IsString() @Matches(WORKFLOW_ID) workflowId?: string;
-  @IsString() @IsNotEmpty() @MaxLength(60) supplierId!: string;
+  /** The supplier company; left out when it has no account yet (`pendingSupplier` instead). */
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) supplierId?: string;
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PendingSupplierDto)
+  pendingSupplier?: PendingSupplierDto;
   /** Whole VND (`money-vnd.v1`), e.g. "1000000000". */
   @IsString() @Matches(VND_PATTERN) valueVnd!: string;
   @IsString() @Matches(ISO_DATE) startDate!: string;
@@ -181,7 +201,13 @@ export class UpdateContractDto extends ContractTermsDto {
   @IsOptional() @IsString() @Matches(CONTRACT_TYPE_CODE) type?: ContractType;
   /** Another milestone template of the type: the milestones are cut again from it. */
   @IsOptional() @IsString() @Matches(WORKFLOW_ID) workflowId?: string;
+  /** Picking a supplier company drops the pending one. */
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) supplierId?: string;
+  /** A supplier with no account yet: replaces the supplier company until one registers. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PendingSupplierDto)
+  pendingSupplier?: PendingSupplierDto;
   @IsOptional() @IsString() @Matches(VND_PATTERN) valueVnd?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) startDate?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) endDate?: string;

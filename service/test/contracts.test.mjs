@@ -268,6 +268,20 @@ test("malformed bodies are 400 with the field, unknown fields refused", async ()
   assert.ok(fields.includes("hacked"), fields);
 });
 
+test("a pending supplier needs a name and a 10-digit tax code", async () => {
+  const res = await create({
+    supplierId: undefined,
+    pendingSupplier: { name: "", taxCode: "12345", email: "not-mail" },
+  });
+  assert.equal(res.status, 400);
+  const fields = (await res.json()).errors.map((e) => e.field);
+  for (const field of ["name", "taxCode", "email"])
+    assert.ok(
+      fields.some((f) => f.endsWith(field)),
+      `${field} in ${fields}`,
+    );
+});
+
 test("BR-A01: only members see a draft; the supplier and other people get 404", async () => {
   const { data } = await (await create({ title: "Hợp đồng riêng tư" })).json();
   const mine = await call("GET", `/contracts/${data.id}`, owner);

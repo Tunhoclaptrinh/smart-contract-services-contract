@@ -20,6 +20,8 @@ export const CODES = {
   SIGNERS_BOTH_SIDES: "SIGNERS_BOTH_SIDES",
   INVALID_SIGNER: "INVALID_SIGNER",
   INVALID_SUPPLIER: "INVALID_SUPPLIER",
+  /** Sent to the supplier while it has no account yet (`pendingSupplier`, no `supplierId`). */
+  SUPPLIER_NOT_REGISTERED: "SUPPLIER_NOT_REGISTERED",
   WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
   /** BR-A02: the action is not open from the contract's state. */
   INVALID_TRANSITION: "INVALID_TRANSITION",

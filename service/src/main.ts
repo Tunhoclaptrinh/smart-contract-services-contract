@@ -4,6 +4,7 @@ import {
   BaseController,
   BaseService,
   bootstrapService,
+  createBus,
   HealthController,
   JwtAuthGuard,
   PermissionsController,
@@ -16,6 +17,7 @@ import { ContractsController } from "./contracts/contracts.controller";
 import { SamplesController } from "./contracts/samples.controller";
 import { SuggestionsController } from "./contracts/suggestions.controller";
 import { ContractsService } from "./contracts/contracts.service";
+import { SupplierLinkService } from "./contracts/supplier-link";
 import { CatalogController } from "./templates/catalog.controller";
 import { CatalogService } from "./templates/catalog";
 import { TemplatesController } from "./templates/templates.controller";
@@ -45,6 +47,7 @@ import { TemplatesService } from "./templates/templates.service";
     TemplatesService,
     CatalogService,
     ContractsService,
+    SupplierLinkService,
     SigningKeyGuard,
     // Order matters: the token sets req.user, then roles and permissions are checked.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
@@ -58,9 +61,12 @@ void bootstrapService({
   name: "contract",
   port: 3002,
   // The seed templates are written once, and stored money moved to whole VND, before the first
-  // request.
+  // request; with a bus, contract listens for companies that sign up.
   beforeListen: async (app) => {
     await app.get(TemplatesService).seed();
     await app.get(ContractsService).upgradeStoredMoney();
+    // Drafts waiting for a supplier with no account are linked when it registers (identity).
+    if (process.env.BUS_URL)
+      await app.get(SupplierLinkService).subscribe(createBus());
   },
 });

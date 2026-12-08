@@ -54,6 +54,7 @@ import {
   type ListContractsDto,
   type SignerDto,
   type TransitionDto,
+  type PendingSupplierDto,
   type UpdateContractDto,
   type UpdateMembersDto,
   type UpdateMilestonesDto,
@@ -263,6 +264,9 @@ function termProblems(
     problems,
     approvalPolicyProblems(terms.valueVnd, terms.approvalPolicy, approvalTiers),
   );
+  // A supplier company, or one with no account yet that the draft names until it registers.
+  if (!terms.supplierId && !terms.pendingSupplier)
+    problems.supplierId = "REQUIRED";
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
@@ -291,6 +295,40 @@ const withoutStaleDuties = (members: Member[], sequences: number[]) =>
     ...member,
     duties: member.duties.filter((duty) => sequences.includes(duty.sequence)),
   }));
+
+/** A supplier with no account yet, trimmed; the email is optional. */
+export interface PendingSupplier {
+  name: string;
+  taxCode: string;
+  email: string | null;
+}
+const pendingSupplierOf = (
+  input: PendingSupplierDto | undefined,
+): PendingSupplier | null =>
+  input
+    ? {
+        name: input.name.trim(),
+        taxCode: input.taxCode.trim(),
+        email: input.email?.trim().toLowerCase() || null,
+      }
+    : null;
+
+/**
+ * PATCH: picking a supplier company drops the pending one; naming a pending one drops the
+ * company. Both sent: the company wins.
+ */
+function supplierChanges(
+  current: RecordEntity,
+  changes: { supplierId?: string; pendingSupplier?: PendingSupplierDto },
+): Record<string, unknown> {
+  if (changes.supplierId !== undefined) return { pendingSupplier: null };
+  if (changes.pendingSupplier !== undefined)
+    return {
+      supplierId: null,
+      pendingSupplier: pendingSupplierOf(changes.pendingSupplier),
+    };
+  return {};
+}
 
 /** Percents are stored with a dot and two decimals ("8" → "8.00"). */
 const money = (value: unknown) => {
@@ -367,7 +405,11 @@ export class ContractsService {
       ruleSetId: ruleSet.id,
       ruleSetVersion: ruleSet.version,
       buyerName: organizationName(actor) ?? null,
-      supplierName: input.supplierName?.trim() ?? null,
+      // A supplier with no account yet lends its name until a company is linked.
+      supplierName:
+        input.supplierName?.trim() ??
+        (input.supplierId ? null : input.pendingSupplier?.name.trim()) ??
+        null,
       reviewerId: input.reviewerId ?? null,
       approvalPolicy: input.approvalPolicy ?? template.approvalPolicy,
       graceDays: input.graceDays ?? template.graceDays,
@@ -388,7 +430,10 @@ export class ContractsService {
       signers: input.signers,
       title: input.title.trim(),
       type: input.type,
-      supplierId: input.supplierId,
+      supplierId: input.supplierId ?? null,
+      pendingSupplier: input.supplierId
+        ? null
+        : pendingSupplierOf(input.pendingSupplier),
       valueVnd: input.valueVnd,
       startDate: input.startDate,
       endDate: input.endDate,
@@ -711,7 +756,12 @@ export class ContractsService {
         "type",
         String(current.organizationId),
       );
-    const terms: Record<string, unknown> = { ...current, ...changes };
+    const supplier = supplierChanges(current, changes);
+    const terms: Record<string, unknown> = {
+      ...current,
+      ...changes,
+      ...supplier,
+    };
     // Another template: checked like a new draft's (active, the version read), copied again below.
     const switching =
       pickedTemplate !== undefined && pickedTemplate !== current.templateId;
@@ -771,15 +821,17 @@ export class ContractsService {
         // Checked again inside the transaction: another edit may have landed meanwhile.
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
-        Object.assign(row, changes, {
+        Object.assign(row, changes, supplier, {
           ruleSetId: ruleSet.id,
           ruleSetVersion: ruleSet.version,
           ...(changes.supplierName !== undefined
             ? { supplierName: changes.supplierName.trim() }
-            : changes.supplierId !== undefined &&
-                changes.supplierId !== current.supplierId
-              ? { supplierName: null }
-              : {}),
+            : changes.pendingSupplier !== undefined && !changes.supplierId
+              ? { supplierName: changes.pendingSupplier.name.trim() }
+              : changes.supplierId !== undefined &&
+                  changes.supplierId !== current.supplierId
+                ? { supplierName: null }
+                : {}),
           title: String(terms.title).trim(),
           penaltyRatePct: money(terms.penaltyRatePct),
           maxPenaltyPct: money(terms.maxPenaltyPct),
@@ -1218,6 +1270,9 @@ export class ContractsService {
           },
           sideOf,
         );
+        // The supplier must have an account to review or sign; its name alone is not enough.
+        if (!current.supplierId)
+          problems.supplierId = CODES.SUPPLIER_NOT_REGISTERED;
         // Straight to signing there is no CONFIRM to record the parties' names, which the
         // package needs: the buyer's comes from the caller's token, the supplier's from the terms.
         const buyerName =
@@ -1340,7 +1395,8 @@ export class ContractsService {
       state: row.state,
       type: row.type,
       organizationId: row.organizationId,
-      supplierId: row.supplierId,
+      supplierId: row.supplierId ?? null,
+      pendingSupplier: row.pendingSupplier ?? null,
       valueVnd: row.valueVnd,
       startDate: row.startDate,
       endDate: row.endDate,
