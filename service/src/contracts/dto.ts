@@ -310,6 +310,14 @@ export class TransitionDto {
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
 
+/** POST /contracts/{id}/deviation-review: approve or reject, at the version read, and why. */
+export class ReviewDeviationDto {
+  @IsInt() @Min(1) version!: number;
+  @IsIn(["APPROVE", "REJECT"]) decision!: "APPROVE" | "REJECT";
+  /** Optional for an approval; a rejection says why (422 REASON_REQUIRED). */
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
 /** POST /contracts/{id}/comments: some text, not only spaces. */
 export class CommentDto {
   @IsString() @MaxLength(2000) @Matches(/\S/) text!: string;

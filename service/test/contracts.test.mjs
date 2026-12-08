@@ -1646,3 +1646,132 @@ test("above 1 billion VND a draft needs two approvers on each payment", async ()
     "APPROVAL_POLICY_TOO_WEAK",
   );
 });
+
+test("terms beyond the company's fallback need a legal reviewer's approval before signature", async () => {
+  const short = { paymentTermDays: 10, latePaymentRatePct: "0.05" };
+  const { data } = await (
+    await create({ signers, supplierName: "Phú Minh Technology JSC", ...short })
+  ).json();
+  await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  const read = async (token = owner) =>
+    (await (await call("GET", `/contracts/${data.id}`, token)).json()).data;
+  const before = await read();
+  assert.equal(before.deviationRequired, true);
+  assert.deepEqual(
+    before.termWarnings.map((w) => [w.field, w.verdict]),
+    [["paymentTermDays", "UNACCEPTABLE"]],
+  );
+  assert.equal(before.deviationReview, null);
+  assert.deepEqual(before.deviationReviews, []);
+  // The tiers the draft started with are kept on it.
+  assert.equal(before.approvalTiers.length, 2);
+
+  const refused = await move(data.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(refused.status, 422);
+  assert.deepEqual(
+    (await refused.json()).errors.find((e) => e.field === "deviationApproval"),
+    { field: "deviationApproval", code: "DEVIATION_APPROVAL_REQUIRED" },
+  );
+
+  const review = (token, version, decision, note) =>
+    call("POST", `/contracts/${data.id}/deviation-review`, token, {
+      version,
+      decision,
+      ...(note ? { note } : {}),
+    });
+  const approve = (token, version, note) =>
+    review(token, version, "APPROVE", note);
+  // Only a legal reviewer (or the controller) of the buyer, at the version read.
+  const byOwner = await approve(owner, 2);
+  assert.equal(byOwner.status, 403);
+  assert.equal((await approve(finance, 2)).status, 403);
+  assert.equal((await approve(colleague, 1)).status, 409);
+  // A rejection says why; it keeps the draft from signature.
+  const bare = await review(colleague, 2, "REJECT");
+  assert.equal(bare.status, 422);
+  assert.deepEqual((await bare.json()).errors, [
+    { field: "note", code: "REASON_REQUIRED" },
+  ]);
+  const rejected = await review(colleague, 2, "REJECT", "Hạn 10 ngày quá ngắn");
+  assert.equal(rejected.status, 200);
+  const no = (await rejected.json()).data;
+  assert.equal(no.deviationReview.decision, "REJECTED");
+  assert.equal(no.deviationReview.note, "Hạn 10 ngày quá ngắn");
+  assert.equal((await move(data.id, owner, "SEND_TO_SIGN", 3)).status, 422);
+  const approved = await approve(colleague, 3, "Nhà cung cấp độc quyền");
+  assert.equal(
+    approved.status,
+    200,
+    JSON.stringify(await approved.clone().json()),
+  );
+  const after = (await approved.json()).data;
+  assert.equal(after.version, 4);
+  assert.deepEqual(
+    after.deviationReviews.map((r) => r.decision),
+    ["REJECTED", "APPROVED"],
+  );
+  assert.deepEqual(
+    {
+      decision: after.deviationReview.decision,
+      note: after.deviationReview.note,
+      terms: after.deviationReview.terms,
+      current: after.deviationReview.current,
+    },
+    {
+      decision: "APPROVED",
+      note: "Nhà cung cấp độc quyền",
+      terms: [{ field: "paymentTermDays", actual: "10" }],
+      current: true,
+    },
+  );
+
+  // A term changed after the approval needs approving again.
+  const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 4,
+    paymentTermDays: 12,
+  });
+  assert.equal(edited.status, 200);
+  assert.equal((await read()).deviationReview.current, false);
+  assert.equal((await move(data.id, owner, "SEND_TO_SIGN", 5)).status, 422);
+  assert.equal((await approve(colleague, 5)).status, 200);
+  const sent = await move(data.id, owner, "SEND_TO_SIGN", 6);
+  assert.equal(sent.status, 200, JSON.stringify(await sent.clone().json()));
+  assert.equal((await sent.json()).data.state, "AGREED");
+  // The approval is the buyer's own business: the supplier never sees it.
+  const seen = await read(supplier);
+  assert.equal(seen.deviationReview, undefined);
+  assert.equal(seen.deviationReviews, undefined);
+  assert.equal(seen.termWarnings, undefined);
+});
+
+test("a drafter cannot approve their own deviations; a draft with none has nothing to approve", async () => {
+  const mine = (
+    await (
+      await create(
+        { paymentTermDays: 10, latePaymentRatePct: "0.05" },
+        colleague,
+      )
+    ).json()
+  ).data;
+  const self = await call(
+    "POST",
+    `/contracts/${mine.id}/deviation-review`,
+    colleague,
+    { version: 1, decision: "APPROVE" },
+  );
+  assert.equal(self.status, 403);
+  assert.equal((await self.json()).code, "DEVIATION_SELF_APPROVAL");
+  // The legal reviewer sees a draft once a member of it.
+  const fine = await namedDraft();
+  const none = await call(
+    "POST",
+    `/contracts/${fine.id}/deviation-review`,
+    colleague,
+    { version: fine.version, decision: "APPROVE" },
+  );
+  assert.equal(none.status, 409);
+  assert.equal((await none.json()).code, "NO_DEVIATION");
+});

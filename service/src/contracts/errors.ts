@@ -23,6 +23,12 @@ export const CODES = {
   WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
   /** BR-A02: the action is not open from the contract's state. */
   INVALID_TRANSITION: "INVALID_TRANSITION",
+  /** SEND_TO_SIGN with terms beyond the company's fallback and no legal reviewer's approval. */
+  DEVIATION_APPROVAL_REQUIRED: "DEVIATION_APPROVAL_REQUIRED",
+  /** Nothing to approve: no term is beyond the company's fallback. */
+  NO_DEVIATION: "NO_DEVIATION",
+  /** The drafter of a contract may not approve its own deviations (segregation of duties). */
+  DEVIATION_SELF_APPROVAL: "DEVIATION_SELF_APPROVAL",
   /** The caller's party or role may not take the action (same code as the chassis' guard). */
   FORBIDDEN: "PERMISSION_DENIED",
   /** REQUEST_CHANGES without saying what to change. */

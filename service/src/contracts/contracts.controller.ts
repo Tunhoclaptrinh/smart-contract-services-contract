@@ -16,6 +16,7 @@ import {
   CreateContractDto,
   ListContractsDto,
   TransitionDto,
+  ReviewDeviationDto,
   UpdateContractDto,
   UpdateMembersDto,
   UpdateMilestonesDto,
@@ -88,6 +89,18 @@ export class ContractsController {
     @Body() body: TransitionDto,
   ) {
     return this.contracts.transition(actor, id, body);
+  }
+
+  // A legal reviewer or the controller of the buyer, never the drafter: checked by the service.
+  @Post(":id/deviation-review")
+  @HttpCode(200)
+  @RequirePermission("contracts:draft-read")
+  reviewDeviation(
+    @CurrentUser() actor: Actor,
+    @Param("id") id: string,
+    @Body() body: ReviewDeviationDto,
+  ) {
+    return this.contracts.reviewDeviation(actor, id, body);
   }
 
   // Signing (TV3) forwards a member's token, so membership is the check, as for reading.
