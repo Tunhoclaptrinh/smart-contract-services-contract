@@ -1069,7 +1069,7 @@ paths:
         exists; without `type` the reader recognises the type from the active ones and types the
         milestones from that type's rule set; without `valueVnd`, `startDate`, `endDate` in the request,
         the contract's own value converts amounts to shares and its own period bounds the deadlines.
-        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4o-mini`), else
+        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4.1`), else
         `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
       requestBody:
         required: true
@@ -2478,6 +2478,15 @@ components:
                     PENALTY_QUOTE_NOT_FOUND,
                     PAYMENT_QUOTE_NOT_FOUND,
                   ]
+            unsure:
+              type: array
+              description: >-
+                The groups of terms read that the model rated "low" (it had to guess, or the text
+                hedges: "tạm tính", "dự kiến"); only groups actually read appear. The drafter checks
+                them before taking them.
+              items:
+                type: string
+                enum: [contractType, value, period, supplier, penalty, payment]
         milestones:
           type: array
           maxItems: 8

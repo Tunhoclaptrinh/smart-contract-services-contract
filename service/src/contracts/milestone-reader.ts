@@ -107,7 +107,22 @@ export interface ProposedTerms {
   paymentTermDays: number | null;
   latePaymentRatePct: string | null;
   paymentQuote: string | null;
+  /** How sure the model is of each group of terms, as for a milestone. */
+  confidence?: Partial<Record<TermGroup, Confidence>> | null;
 }
+
+export type Confidence = "high" | "medium" | "low";
+
+/** The groups of terms the drafter takes one by one (step 1's rows, the title aside). */
+export const TERM_GROUPS = [
+  "contractType",
+  "value",
+  "period",
+  "supplier",
+  "penalty",
+  "payment",
+] as const;
+export type TermGroup = (typeof TERM_GROUPS)[number];
 
 /** What is wrong with the terms read; the drafter types those fields instead. */
 export type TermsProblem =
@@ -120,8 +135,10 @@ export type TermsProblem =
   | "PENALTY_QUOTE_NOT_FOUND"
   | "PAYMENT_QUOTE_NOT_FOUND";
 
-export interface ReadTerms extends ProposedTerms {
+export interface ReadTerms extends Omit<ProposedTerms, "confidence"> {
   problems: TermsProblem[];
+  /** The groups read that the model had to guess ("low"): the drafter checks them first. */
+  unsure: TermGroup[];
 }
 
 export interface Suggestions {
@@ -137,7 +154,7 @@ export interface Suggestions {
  * The model that reads the contract, by the key the service has: OpenAI when OPENAI_API_KEY is set,
  * else Claude; MILESTONE_READER_MODEL overrides the model.
  */
-const DEFAULT_MODEL = { openai: "gpt-4o-mini", anthropic: "claude-opus-5-5" };
+const DEFAULT_MODEL = { openai: "gpt-4.1", anthropic: "claude-opus-5-5" };
 type Provider = keyof typeof DEFAULT_MODEL;
 const provider = (): Provider | null =>
   process.env.OPENAI_API_KEY
@@ -204,6 +221,7 @@ Then byType: first contractType, the code from the contract types list whose des
 - supplierQuote: the sentence naming the party that supplies the goods, equipment, service or works (bên bán, bên cung cấp, bên cho thuê, bên nhận thầu, nhà thầu; often "Bên B"), copied exactly; never the buyer. supplierName: its name exactly as written. supplierTaxCode: its tax code (mã số thuế) as digits and dashes when stated; else null.
 - penaltyQuote: the sentence stating the late-delivery penalty, copied exactly. graceDays: days the supplier may be late without penalty, as a whole number, when stated; else null. penaltyRatePct: the penalty per day as a percent string ("0.1" for 0,1%/ngày); else null. maxPenaltyPct: the cap of that penalty as a percent string ("8"); else null.
 - paymentQuote: the sentence stating how long the buyer has to pay or the interest on late payment, copied exactly. paymentTermDays: days the buyer has to pay an instalment once its condition is met, as a whole number, when stated; else null. latePaymentRatePct: interest on late payment as a percent per year ("10"); convert a monthly rate only when the text states one (multiply by 12); else null.
+- confidence, last: for each group of terms (contractType; value; period; supplier; penalty: graceDays, penaltyRatePct, maxPenaltyPct; payment: paymentTermDays, latePaymentRatePct), "high" when its sentence states it plainly, "medium" when you had to combine or convert what the text says, "low" when the text is unclear or hedged ("tạm tính", "dự kiến", "khoảng", a value or date left to agree later) or you had to guess. A group left null is "high".
 - Leave a field null rather than guess; a quote is never a paraphrase.
 
 Example. The type codes below are only for this example; always use the lists in the request.
@@ -229,6 +247,7 @@ In that example, terms.valueQuote is sentence 4.1 and terms.valueVnd is "6000000
 function answerSchema(groups: TypeGroup[]) {
   const nullableString = { anyOf: [{ type: "string" }, { type: "null" }] };
   const nullableInteger = { anyOf: [{ type: "integer" }, { type: "null" }] };
+  const level = { type: "string", enum: ["high", "medium", "low"] };
   const milestone = (types: string[]) => ({
     type: "object",
     additionalProperties: false,
@@ -273,7 +292,7 @@ function answerSchema(groups: TypeGroup[]) {
         ],
       },
       evidenceNote: nullableString,
-      confidence: { type: "string", enum: ["high", "medium", "low"] },
+      confidence: level,
     },
   });
   // The contract type first, then the milestones, each group with its own milestone types only.
@@ -296,15 +315,26 @@ function answerSchema(groups: TypeGroup[]) {
       terms: {
         type: "object",
         additionalProperties: false,
-        required: TERM_KEYS,
-        properties: Object.fromEntries(
-          TERM_KEYS.map((key) => [
-            key,
-            key === "graceDays" || key === "paymentTermDays"
-              ? nullableInteger
-              : nullableString,
-          ]),
-        ),
+        // How sure the model is comes last, once every term is read.
+        required: [...TERM_KEYS, "confidence"],
+        properties: {
+          ...Object.fromEntries(
+            TERM_KEYS.map((key) => [
+              key,
+              key === "graceDays" || key === "paymentTermDays"
+                ? nullableInteger
+                : nullableString,
+            ]),
+          ),
+          confidence: {
+            type: "object",
+            additionalProperties: false,
+            required: TERM_GROUPS,
+            properties: Object.fromEntries(
+              TERM_GROUPS.map((group) => [group, level]),
+            ),
+          },
+        },
       },
       byType:
         groups.length === 1 ? group(groups[0]) : { anyOf: groups.map(group) },
@@ -703,6 +733,18 @@ function checkTerms(
     proposed.paymentQuote,
     "PAYMENT_QUOTE_NOT_FOUND",
   );
+  // A group the model had to guess, among those actually offered to the drafter.
+  const offered: Record<TermGroup, boolean> = {
+    contractType: !!contractType,
+    value: !!valueVnd,
+    period: !!period,
+    supplier: !!supplierName,
+    penalty: graceDays !== null || !!penaltyRatePct || !!maxPenaltyPct,
+    payment: paymentTermDays !== null || !!latePaymentRatePct,
+  };
+  const unsure = TERM_GROUPS.filter(
+    (group) => offered[group] && proposed.confidence?.[group] === "low",
+  );
   return {
     title: proposed.title?.trim() || null,
     valueVnd,
@@ -723,6 +765,7 @@ function checkTerms(
     latePaymentRatePct,
     paymentQuote,
     problems,
+    unsure,
   };
 }
 
