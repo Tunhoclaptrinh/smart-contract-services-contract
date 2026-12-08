@@ -154,7 +154,7 @@ export interface Suggestions {
  * The model that reads the contract, by the key the service has: OpenAI when OPENAI_API_KEY is set,
  * else Claude; MILESTONE_READER_MODEL overrides the model.
  */
-const DEFAULT_MODEL = { openai: "gpt-4o-mini", anthropic: "claude-opus-5-5" };
+const DEFAULT_MODEL = { openai: "gpt-4.1", anthropic: "claude-opus-5-5" };
 type Provider = keyof typeof DEFAULT_MODEL;
 const provider = (): Provider | null =>
   process.env.OPENAI_API_KEY

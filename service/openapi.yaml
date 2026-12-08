@@ -1069,7 +1069,7 @@ paths:
         exists; without `type` the reader recognises the type from the active ones and types the
         milestones from that type's rule set; without `valueVnd`, `startDate`, `endDate` in the request,
         the contract's own value converts amounts to shares and its own period bounds the deadlines.
-        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4o-mini`), else
+        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4.1`), else
         `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
       requestBody:
         required: true

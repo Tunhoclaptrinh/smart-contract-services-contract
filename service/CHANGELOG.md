@@ -11,6 +11,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): read contracts with gpt-4.1 by default** — với `OPENAI_API_KEY`, mô hình mặc định đổi từ `gpt-4o-mini` sang `gpt-4.1` (vẫn đổi được bằng `MILESTONE_READER_MODEL`). Thử một hợp đồng thiết kế, thi công: đúng loại, giá trị "tạm tính" bị đánh dấu chưa chắc, 4 mốc đúng loại và tỷ lệ, khoảng 7 giây
+
 - **feat(contract): flag the terms the contract reader had to guess** — mô hình đọc hợp đồng tự chấm độ chắc (high, medium, low) cho từng nhóm điều khoản (loại, giá trị, thời hạn, bên bán, phạt chậm giao, thanh toán), như đã làm với từng mốc; câu chữ rào đón ("tạm tính", "dự kiến", "khoảng") là low. `POST /contracts/milestone-suggestions` trả `terms.unsure`: các nhóm đã đọc được mà low. Test trong `service/test/suggestions.test.mjs`
 
 - **feat(contract): clearer seeded descriptions for the contract reader** — mô tả 4 loại hợp đồng và 13 loại mốc Data Pack viết lại cho mô hình đọc hợp đồng: mỗi mô tả nói khi nào dùng, cụm từ hợp đồng hay ghi, và ranh giới với loại bên cạnh ("Không dùng khi…", giao hàng khác nghiệm thu, giữa kỳ khác cuối). "Mốc khác" nói điều kiện nào thì dùng. Khi service khởi động, dòng mẫu còn mô tả cũ do seed viết thì đổi sang mô tả mới; mô tả quản trị đã tự viết giữ nguyên. Test trong `service/test/descriptions.test.mjs`

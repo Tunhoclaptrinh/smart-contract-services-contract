@@ -50,7 +50,7 @@ const completion = (claude) => ({
   id: "chatcmpl-test",
   object: "chat.completion",
   created: 0,
-  model: "gpt-4o-mini-2024-07-18",
+  model: "gpt-4.1-2025-04-14",
   choices: [
     {
       index: 0,
@@ -309,7 +309,7 @@ test("suggests the contract's milestones, typed from the rule set, each with its
   assert.match(sent.system, /"type":"OTHER"/);
 });
 
-test("reads with OpenAI gpt-4o-mini when the service has an OpenAI key, under a strict schema", async () => {
+test("reads with OpenAI gpt-4.1 when the service has an OpenAI key, under a strict schema", async () => {
   reply = message(ANSWER);
   const res = await suggest(withOpenAI, {
     type: "GOODS_SUPPLY",
@@ -323,10 +323,10 @@ test("reads with OpenAI gpt-4o-mini when the service has an OpenAI key, under a 
     body.milestones.map((m) => m.type),
     ["SIGNING", "OTHER", "ACCEPTANCE"],
   );
-  assert.equal(body.model, "gpt-4o-mini-2024-07-18");
+  assert.equal(body.model, "gpt-4.1-2025-04-14");
   assert.match(lastRequest.url, /\/v1\/chat\/completions$/);
   const sent = lastRequest.body;
-  assert.equal(sent.model, "gpt-4o-mini");
+  assert.equal(sent.model, "gpt-4.1");
   assert.equal(sent.response_format.json_schema.strict, true);
   assert.equal(sent.messages[0].role, "system");
 });
