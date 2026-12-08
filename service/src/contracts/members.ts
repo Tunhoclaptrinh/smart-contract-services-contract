@@ -60,6 +60,10 @@ export const EVENT_SIDE: Record<string, Party> = {
   WARRANTY_COMPLETED: "SUPPLIER",
 };
 
+/** The party that submits a document type: the evidence catalogue's, else the built-in one. */
+export type SideOf = (type: string) => Party | undefined;
+export const builtInSide: SideOf = (type) => EVENT_SIDE[type];
+
 /**
  * Problems of the member list itself, keyed by field (`members.<index>...`): each person once,
  * duties only on milestones of the contract and each at most once, and the editor still a member
@@ -102,14 +106,11 @@ export function memberProblems(
 export function executorProblems(
   members: Member[],
   milestones: { sequence: number; eventTypes?: string[] }[],
+  sideOf: SideOf = builtInSide,
 ): Record<string, string> {
   const problems: Record<string, string> = {};
   members.forEach((member, index) => {
-    if (
-      (member.eventTypes ?? []).some(
-        (type) => EVENT_SIDE[type] !== member.party,
-      )
-    )
+    if ((member.eventTypes ?? []).some((type) => sideOf(type) !== member.party))
       problems[`members.${index}.eventTypes`] = MEMBER_CODES.EVENT_WRONG_SIDE;
   });
   milestones.forEach((milestone, index) => {
@@ -123,9 +124,7 @@ export function executorProblems(
       problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_MISSING;
       return;
     }
-    const sides = new Set(
-      (milestone.eventTypes ?? []).map((type) => EVENT_SIDE[type]),
-    );
+    const sides = new Set((milestone.eventTypes ?? []).map(sideOf));
     const carriedBy = (party: Party) =>
       members.some(
         (member) =>
@@ -135,7 +134,7 @@ export function executorProblems(
               duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
           ),
       );
-    if ([...sides].some((side) => !carriedBy(side)))
+    if ([...sides].some((side) => !side || !carriedBy(side)))
       problems[`milestones.${index}`] = MEMBER_CODES.EXECUTOR_WRONG_SIDE;
   });
   return problems;

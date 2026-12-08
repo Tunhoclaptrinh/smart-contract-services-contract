@@ -123,6 +123,604 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05), INVALID_OPTION (ruleSetId)",
           }
+    delete:
+      tags: [templates]
+      summary: Delete a contract template made by mistake (system administrator)
+      description: >
+        `contract-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: no draft was started from it.
+        Otherwise retire it (`active: false`). The sealed audit log keeps the deleted fields.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SEED_NOT_DELETABLE (Data Pack row), STILL_IN_USE",
+          }
+  /templates/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [templates]
+      summary: History of a contract template (who changed it, when, which fields)
+      description: >
+        `contract-templates:update`. Read from the service's sealed audit log, newest first. Each entry lists
+        the fields the write changed, before and after; a write logged before fields were kept
+        has `changes: null`.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+  /templates/contract-types:
+    get:
+      tags: [templates]
+      summary: Contract types (name, rule set, default milestone template)
+      description: >
+        The kinds of contract a draft may be, managed as data. Any signed-in user reads the
+        active ones; `includeInactive=true` is for the administration (`contract-templates:update`).
+      parameters:
+        - { name: includeInactive, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Contract types
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          contractTypes:
+                            type: array
+                            items:
+                              { $ref: "#/components/schemas/ContractTypeRow" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+    post:
+      tags: [templates]
+      summary: Add a contract type (system administrator, contract-templates:create)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContractTypeInput" }
+      responses:
+        "201":
+          description: The type; drafts may use it once it has a workflow
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/ContractTypeRow" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_CODE_TAKEN",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "ruleSetVersion REQUIRED for an unknown rule set",
+          }
+  /templates/contract-types/{code}:
+    parameters:
+      - {
+          name: code,
+          in: path,
+          required: true,
+          schema: { $ref: "#/components/schemas/ContractType" },
+        }
+    patch:
+      tags: [templates]
+      summary: Edit a contract type at the version read (contract-templates:update)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContractTypePatch" }
+      responses:
+        "200":
+          description: The type
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/ContractTypeRow" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RULE_SET_IN_USE, INVALID_OPTION",
+          }
+  /templates/contract-types/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [templates]
+      summary: History of a contract type (who changed it, when, which fields)
+      description: >
+        `contract-templates:update`. Read from the service's sealed audit log, newest first. Each entry lists
+        the fields the write changed, before and after; a write logged before fields were kept
+        has `changes: null`.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+  /templates/approval-tiers:
+    get:
+      tags: [templates]
+      summary: Approval tiers by contract value (any signed-in user)
+      description: >
+        Which approval policies a contract may choose by its value: the tier with the highest
+        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against it
+        (422 APPROVAL_POLICY_TOO_WEAK). Before any edit: every policy up to 1,000,000,000 VND,
+        DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+    put:
+      tags: [templates]
+      summary: Replace the approval tiers at the version read (contract-templates:update)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tiers, version]
+              properties:
+                tiers:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  items: { $ref: "#/components/schemas/ApprovalTier" }
+                version: { type: integer, minimum: 1 }
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TIER_ZERO_MISSING (at tiers: no tier at 0), TIER_DUPLICATE (two tiers at one value), TIER_LOOSER_THAN_BELOW (at tiers.{i}.policies: a higher value allows a policy a lower one refuses)",
+          }
+  /templates/approval-tiers/history:
+    get:
+      tags: [templates]
+      summary: History of the approval tiers (who changed them, when, before and after)
+      description: >
+        `contract-templates:update`. Read from the sealed audit log, newest first.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /templates/rule-sets:
+    get:
+      tags: [templates]
+      summary: Rule set releases in use and the milestone types each scores
+      description: >
+        Learnt from the types and workflows: a workflow may use only the milestone types its rule
+        set scores (decision keeps one scope per `<ruleSetId>:<milestoneType>`).
+      responses:
+        "200":
+          description: Rule sets
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          ruleSets:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                ruleSetId: { type: string }
+                                ruleSetVersion: { type: string }
+                                milestoneTypes:
+                                  { type: array, items: { type: string } }
+                                milestones:
+                                  type: array
+                                  description: >
+                                    What a ticked milestone of each type starts with, from the
+                                    rule set's own workflows, in contract order.
+                                  items:
+                                    type: object
+                                    properties:
+                                      type: { type: string }
+                                      name: { type: string }
+                                      eventTypes:
+                                        { type: array, items: { type: string } }
+                                      latePenalty: { type: boolean }
+                                      offsetDays: { type: integer }
+  /templates/milestone-types:
+    get:
+      tags: [templates]
+      summary: Milestone types of the rule sets (the catalogue a stage picks from)
+      parameters:
+        - { in: query, name: ruleSetId, schema: { type: string } }
+        - in: query
+          name: includeInactive
+          schema: { type: boolean }
+          description: Retired ones too (`milestone-templates:update`).
+      responses:
+        "200":
+          description: Milestone types in contract order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          milestoneTypes:
+                            type: array
+                            items:
+                              { $ref: "#/components/schemas/MilestoneTypeRow" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [templates]
+      summary: Add a milestone type to a rule set (milestone-templates:create)
+      description: >
+        The code must be a scope of the rule set in decision (TV5) with rules, or milestones of
+        the type cannot be released; the id is `<ruleSetId>:<type>`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MilestoneTypeInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/MilestoneTypeRow" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_CODE_TAKEN",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION",
+          }
+  /templates/milestone-types/{id}:
+    patch:
+      tags: [templates]
+      summary: Edit a milestone type at the version read (milestone-templates:update)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MilestoneTypePatch" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/MilestoneTypeRow" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_TYPE_IN_USE, INVALID_OPTION",
+          }
+    delete:
+      tags: [templates]
+      summary: Delete a catalogue milestone made by mistake (system administrator)
+      description: >
+        `milestone-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: no milestone template stage nor draft milestone of its rule set has its type; never OTHER.
+        Otherwise retire it (`active: false`). The sealed audit log keeps the deleted fields.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SEED_NOT_DELETABLE (Data Pack row), STILL_IN_USE",
+          }
+  /templates/milestone-types/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [templates]
+      summary: History of a catalogue milestone (who changed it, when, which fields)
+      description: >
+        `milestone-templates:update`. Read from the service's sealed audit log, newest first. Each entry lists
+        the fields the write changed, before and after; a write logged before fields were kept
+        has `changes: null`.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+  /templates/evidence-types:
+    get:
+      tags: [templates]
+      summary: Business documents a milestone may require, each with the party that submits it
+      parameters:
+        - in: query
+          name: includeInactive
+          schema: { type: boolean }
+          description: Retired ones too (`milestone-templates:update`).
+      responses:
+        "200":
+          description: Document types in code order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          evidenceTypes:
+                            type: array
+                            items:
+                              { $ref: "#/components/schemas/EvidenceTypeRow" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [templates]
+      summary: Add a document type (milestone-templates:create)
+      description: >
+        Execution (TV3) and decision (TV5) must know the code before a milestone asking for it can
+        be released; the contract package carries only the code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EvidenceTypeInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/EvidenceTypeRow" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_CODE_TAKEN",
+          }
+  /templates/evidence-types/{type}:
+    patch:
+      tags: [templates]
+      summary: Rename or retire a document type at the version read (milestone-templates:update)
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EvidenceTypePatch" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/EvidenceTypeRow" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "EVIDENCE_TYPE_IN_USE (an active milestone type or workflow asks for it)",
+          }
+    delete:
+      tags: [templates]
+      summary: Delete a document type made by mistake (system administrator)
+      description: >
+        `milestone-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: no catalogue milestone, stage nor draft milestone asks for it.
+        Otherwise retire it (`active: false`). The sealed audit log keeps the deleted fields.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SEED_NOT_DELETABLE (Data Pack row), STILL_IN_USE",
+          }
+  /templates/evidence-types/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [templates]
+      summary: History of a document type (who changed it, when, which fields)
+      description: >
+        `milestone-templates:update`. Read from the service's sealed audit log, newest first. Each entry lists
+        the fields the write changed, before and after; a write logged before fields were kept
+        has `changes: null`.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+  /templates/workflows:
+    post:
+      tags: [templates]
+      summary: Add a milestone template of a type (milestone-templates:create)
+      description: >
+        Stages numbered 1..n, shares totalling 100.00, due offsets that never go back, documents
+        from the catalogue, milestone types the type's rule set scores; the rule set is the type's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowInput" }
+      responses:
+        "201":
+          description: The workflow
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/Workflow" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TEMPLATE_CODE_TAKEN",
+          }
+        "422":
+          $ref: "#/components/responses/Problem"
+          description: INVALID_OPTION (type), PAYMENT_PERCENT_TOTAL, MILESTONE_TYPE_NOT_IN_RULE_SET, DUE_DATE_ORDER, SEQUENCE_GAP
+  /templates/workflows/{id}:
+    parameters:
+      - {
+          name: id,
+          in: path,
+          required: true,
+          schema: { $ref: "#/components/schemas/WorkflowTemplate" },
+        }
+    patch:
+      tags: [templates]
+      summary: Edit a milestone template at the version read (milestone-templates:update)
+      description: Drafts already cut keep their milestones; the type and rule set never change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowPatch" }
+      responses:
+        "200":
+          description: The workflow
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - properties:
+                      data: { $ref: "#/components/schemas/Workflow" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "as POST; WORKFLOW_IS_DEFAULT",
+          }
+    delete:
+      tags: [templates]
+      summary: Delete a payment schedule workflow made by mistake (system administrator)
+      description: >
+        `milestone-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: not its type's default, and no draft, contract template nor organisation copy uses it.
+        Otherwise retire it (`active: false`). The sealed audit log keeps the deleted fields.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SEED_NOT_DELETABLE (Data Pack row), STILL_IN_USE, WORKFLOW_IS_DEFAULT",
+          }
+  /templates/workflows/{id}/history:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [templates]
+      summary: History of a payment schedule template (who changed it, when, which fields)
+      description: >
+        `milestone-templates:update`. Read from the service's sealed audit log, newest first. Each entry lists
+        the fields the write changed, before and after; a write logged before fields were kept
+        has `changes: null`.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "RECORD_NOT_FOUND",
+          }
   /contracts:
     post:
       tags: [contracts]
@@ -153,7 +751,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company), APPROVAL_POLICY_TOO_WEAK (at approvalPolicy: a policy the value's approval tier does not allow, GET /templates/approval-tiers); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -263,6 +861,87 @@ paths:
             description: "INVALID_FILTER, INVALID_SORT, INVALID_PAGINATION or a malformed field",
           }
         "401": { $ref: "#/components/responses/Problem" }
+  /contracts/samples:
+    post:
+      tags: [contracts]
+      summary: The typeset sample of a draft as a PDF (buyer side, `contracts:draft-write`)
+      description: >
+        For the preview beside the drafting form, as CodeCash `POST /contract-samples`: the same
+        texts and layout (Nghị định 30/2020/NĐ-CP), drawn with pdfkit instead of DOCX and
+        LibreOffice. Every field is optional; what is missing shows a placeholder. Without
+        `milestones` the milestones are cut from the type's milestone template (`workflowId`, else
+        the default), as a new draft would get them. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SampleInput" }
+      responses:
+        "200":
+          description: The PDF (not wrapped in the JSON envelope)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+  /contracts/milestone-suggestions:
+    post:
+      tags: [contracts]
+      summary: Payment milestones read from the company's own contract (buyer side, `contracts:draft-write`)
+      description: >
+        For a contract the company drafted itself: the browser reads the text of the uploaded PDF
+        (pdf.js) and sends it page by page; a model (OpenAI or Claude) lists the payment milestones, each typed from
+        the milestone types of the contract type's rule set (`OTHER`, "Mốc khác", when none fits)
+        and with the sentence it came from. The service checks the answer: a type outside the rule
+        set becomes `OTHER` (`TYPE_REPLACED`), a quote the text does not contain is flagged
+        (`QUOTE_NOT_FOUND`), so are shares and due dates the milestone form would refuse. Nothing is
+        stored; the drafter confirms every suggestion and saves with `PUT /contracts/{id}/milestones`.
+        The same read gives the contract's terms (`terms`: title, value, period, contract type,
+        supplier name, penalty, payment terms), so a draft can start from the file before it
+        exists; without `type` the reader recognises the type from the active ones and types the
+        milestones from that type's rule set; without `valueVnd`, `startDate`, `endDate` in the request,
+        the contract's own value converts amounts to shares and its own period bounds the deadlines.
+        The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4o-mini`), else
+        `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MilestoneSuggestionsInput" }
+      responses:
+        "200":
+          description: The suggested milestones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MilestoneSuggestions" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION at `type` (unknown or retired contract type)",
+          }
+        "502":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_READER_FAILED (the model declined or answered something unreadable)",
+          }
+        "503":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_READER_UNAVAILABLE (no model key: type the milestones)",
+          }
   /contracts/{id}:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -303,7 +982,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "as POST /contracts: PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER",
+            description: "as POST /contracts: PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER, APPROVAL_POLICY_TOO_WEAK (checked on the merged terms)",
           }
   /contracts/{id}/milestones:
     parameters:
@@ -313,9 +992,13 @@ paths:
       summary: Replace the milestone terms of a draft
       description: >
         Edits the milestones cut from the workflow: share, due date, required documents, late
-        penalty and approval. The number and type of milestones follow the workflow (every
-        sequence once, none added or removed). Amounts are recomputed from `paymentPercent`.
-        Raises `version` and voids confirmations (BR-A08).
+        penalty and approval. The list sent becomes the milestones, renumbered 1..n in the order
+        sent (1–8): a kept milestone names its `sequence` (each once), one left out is removed
+        (listed in `removedMilestones` when it came from the workflow), and one with `type` is
+        added, of an active milestone type of the contract's rule set (422
+        `MILESTONE_TYPE_NOT_IN_RULE_SET`), named and filled from it (`source: ADDED`). Member
+        duties follow their milestone's new number; those of a removed one go. Amounts are
+        recomputed from `paymentPercent`. Raises `version` and voids confirmations (BR-A08).
       requestBody:
         required: true
         content:
@@ -406,6 +1089,12 @@ paths:
       description: >
         One table of allowed (state, action) pairs, shared with the web (PHAN_TICH_THIET_KE.md
         §5.1):
+        SEND_TO_SIGN DRAFT|CHANGES_REQUESTED → AGREED (buyer; the same checks as SUBMIT_REVIEW,
+        and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
+        CONFIRM records it; the buyer's name comes from the caller's token; no review round, as
+        CodeCash; the supplier sees the contract and signs or refuses at
+        their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
+        hidden from the supplier again);
         SUBMIT_REVIEW DRAFT|CHANGES_REQUESTED → IN_REVIEW (buyer; checks BR-A03…A07);
         REQUEST_CHANGES IN_REVIEW → CHANGES_REQUESTED (supplier, `reason` required);
         CONFIRM records the caller's party for `version`, and IN_REVIEW → AGREED once both parties
@@ -414,7 +1103,7 @@ paths:
         ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
         A transition keeps `version` (it changes the state, not the terms).
         Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
-        through the outbox.
+        (by CONFIRM or SEND_TO_SIGN, not by UNLOCK) through the outbox.
       requestBody:
         required: true
         content:
@@ -448,7 +1137,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
+            description: "APPROVAL_POLICY_TOO_WEAK (on SUBMIT_REVIEW and SEND_TO_SIGN: a policy the value's approval tier does not allow), PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
           }
   /contracts/{id}/package:
     parameters:
@@ -601,6 +1290,8 @@ components:
       type: string
       enum:
         [
+          SEND_TO_SIGN,
+          REOPEN,
           SUBMIT_REVIEW,
           REQUEST_CHANGES,
           CONFIRM,
@@ -611,7 +1302,243 @@ components:
         ]
     ContractType:
       type: string
-      enum: [GOODS_SUPPLY, SERVICES, SOFTWARE_IMPLEMENTATION, MAINTENANCE]
+      pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+      description: >
+        A contract type code: the four Data Pack types (GOODS_SUPPLY, SERVICES,
+        SOFTWARE_IMPLEMENTATION, MAINTENANCE) or one the administrator added
+        (`/templates/contract-types`). A code that is not an active type is 422 INVALID_OPTION.
+      example: GOODS_SUPPLY
+    ContractTypeRow:
+      type: object
+      properties:
+        code: { $ref: "#/components/schemas/ContractType" }
+        version: { type: integer }
+        name: { type: string, example: "Cung cấp hàng hoá" }
+        description: { type: string }
+        ruleSetId: { type: string, example: R_GOODS_STD }
+        ruleSetVersion: { type: string, example: "1.0.0" }
+        legalProfile: { type: string, example: COMMERCIAL }
+        defaultWorkflowId:
+          type: [string, "null"]
+          description: The workflow a new draft of the type is cut from; null until the type has one.
+        workflowCount: { type: integer }
+        active: { type: boolean }
+        origin: { type: string, enum: [SEED, APP] }
+        updatedAt: { type: string, format: date-time }
+    ContractTypeInput:
+      type: object
+      additionalProperties: false
+      required: [code, name, description, ruleSetId]
+      properties:
+        code: { $ref: "#/components/schemas/ContractType" }
+        name: { type: string, minLength: 3, maxLength: 120 }
+        description:
+          {
+            type: string,
+            minLength: 20,
+            maxLength: 1000,
+            pattern: "\\S+\\s+\\S+\\s+\\S+",
+            description: "What the type covers, a sentence of three words and twenty characters at least: drafters pick by it and the contract reader matches contracts to it",
+          }
+        ruleSetId:
+          type: string
+          pattern: "^[A-Za-z][A-Za-z0-9_-]{0,59}$"
+          description: The decision (TV5) rule set that scores the type's milestones.
+        ruleSetVersion:
+          type: string
+          description: Needed only for a rule set no type or workflow uses yet; else the release in use is pinned.
+        active: { type: boolean }
+    ContractTypePatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        name: { type: string, minLength: 3, maxLength: 120 }
+        description:
+          {
+            type: string,
+            minLength: 20,
+            maxLength: 1000,
+            pattern: "\\S+\\s+\\S+\\s+\\S+",
+            description: "What the type covers, a sentence of three words and twenty characters at least: drafters pick by it and the contract reader matches contracts to it",
+          }
+        ruleSetId:
+          type: string
+          description: Only while the type has no workflow (422 RULE_SET_IN_USE otherwise).
+        ruleSetVersion: { type: string }
+        defaultWorkflowId:
+          type: string
+          description: An active workflow of the type (422 INVALID_OPTION otherwise).
+        active: { type: boolean }
+        version: { type: integer, minimum: 1 }
+    StageInput:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          sequence,
+          type,
+          name,
+          paymentPercent,
+          eventTypes,
+          latePenalty,
+          offsetDays,
+        ]
+      properties:
+        sequence:
+          {
+            type: integer,
+            minimum: 1,
+            maximum: 20,
+            description: "1..n without gaps (SEQUENCE_GAP)",
+          }
+        type:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+          description: A milestone type the rule set of the contract type scores (MILESTONE_TYPE_NOT_IN_RULE_SET).
+        name: { type: string, minLength: 1, maxLength: 250 }
+        paymentPercent:
+          {
+            type: string,
+            example: "40.00",
+            description: "the stages total 100.00 (PAYMENT_PERCENT_TOTAL)",
+          }
+        eventTypes:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/EventType" }
+        latePenalty: { type: boolean }
+        offsetDays:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 3650,
+            description: "never below the stage before (DUE_DATE_ORDER)",
+          }
+        approval: { type: string, enum: [CONTRACT, NONE] }
+    MilestoneTypeRow:
+      type: object
+      properties:
+        id: { type: string, example: "R_GOODS_STD:DELIVERY" }
+        version: { type: integer }
+        type: { type: string }
+        ruleSetId: { type: string }
+        name: { type: string }
+        description: { type: string }
+        eventTypes: { type: array, items: { type: string } }
+        latePenalty: { type: boolean }
+        offsetDays: { type: integer }
+        active: { type: boolean }
+        origin: { type: string, enum: [SEED, APP] }
+    EvidenceTypeRow:
+      type: object
+      properties:
+        type: { type: string, example: "ACCEPTANCE" }
+        version: { type: integer }
+        name: { type: string, example: "Biên bản nghiệm thu" }
+        description: { type: string }
+        side:
+          type: string
+          enum: [BUYER, SUPPLIER]
+          description: The party that submits the document (BR-A06).
+        active: { type: boolean }
+        origin: { type: string, enum: [SEED, APP] }
+    EvidenceTypeInput:
+      type: object
+      required: [type, name, side]
+      properties:
+        type: { type: string, pattern: "^[A-Z][A-Z0-9_]{1,39}$" }
+        name: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: string }
+        side: { type: string, enum: [BUYER, SUPPLIER] }
+        active: { type: boolean }
+    EvidenceTypePatch:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+        name: { type: string, minLength: 3 }
+        description: { type: string }
+        active: { type: boolean }
+    MilestoneTypeInput:
+      type: object
+      required:
+        [
+          type,
+          ruleSetId,
+          name,
+          description,
+          eventTypes,
+          latePenalty,
+          offsetDays,
+        ]
+      properties:
+        type: { type: string, pattern: "^[A-Z][A-Z0-9_]{1,39}$" }
+        ruleSetId: { type: string }
+        name: { type: string, minLength: 3, maxLength: 120 }
+        description:
+          {
+            type: string,
+            minLength: 20,
+            maxLength: 1000,
+            pattern: "\\S+\\s+\\S+\\s+\\S+",
+            description: "When a milestone of the type is paid, a sentence of three words and twenty characters at least: drafters pick by it and the contract reader matches contracts to it",
+          }
+        eventTypes:
+          { type: array, minItems: 1, maxItems: 6, items: { type: string } }
+        latePenalty: { type: boolean }
+        offsetDays: { type: integer, minimum: 0, maximum: 3650 }
+        active: { type: boolean }
+    MilestoneTypePatch:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+        name: { type: string, minLength: 3 }
+        description:
+          {
+            type: string,
+            minLength: 20,
+            maxLength: 1000,
+            pattern: "\\S+\\s+\\S+\\s+\\S+",
+            description: "When a milestone of the type is paid, a sentence of three words and twenty characters at least: drafters pick by it and the contract reader matches contracts to it",
+          }
+        eventTypes: { type: array, items: { type: string } }
+        latePenalty: { type: boolean }
+        offsetDays: { type: integer }
+        active: { type: boolean }
+    WorkflowInput:
+      type: object
+      additionalProperties: false
+      required: [id, name, contractType, stages]
+      properties:
+        id: { $ref: "#/components/schemas/WorkflowTemplate" }
+        name: { type: string, minLength: 1, maxLength: 250 }
+        description: { type: string, maxLength: 1000 }
+        contractType: { $ref: "#/components/schemas/ContractType" }
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/StageInput" }
+        active: { type: boolean }
+    WorkflowPatch:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 250 }
+        description: { type: string, maxLength: 1000 }
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/StageInput" }
+        active:
+          type: boolean
+          description: The type's default may not be retired (422 WORKFLOW_IS_DEFAULT).
+        version: { type: integer, minimum: 1 }
     WorkflowTemplate:
       type: string
       description: The organiser workflows; a company's own copies (N2) use their own id
@@ -648,20 +1575,13 @@ components:
         ]
     EventType:
       type: string
-      enum:
-        [
-          CONTRACT_SIGNED,
-          KICKOFF_CONFIRMED,
-          REQUIREMENTS_APPROVED,
-          UAT_PASSED,
-          ACCEPTANCE,
-          DELIVERY,
-          INVOICE,
-          GO_LIVE,
-          SERVICE_ACTIVATED,
-          SERVICE_COMPLETED,
-          WARRANTY_COMPLETED,
-        ]
+      pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+      description: >
+        A code of the evidence catalogue (`/templates/evidence-types`); an edit may only add an
+        active one. Seeded with CONTRACT_SIGNED, KICKOFF_CONFIRMED, REQUIREMENTS_APPROVED,
+        UAT_PASSED, ACCEPTANCE, DELIVERY, INVOICE, GO_LIVE, SERVICE_ACTIVATED, SERVICE_COMPLETED,
+        WARRANTY_COMPLETED.
+      example: ACCEPTANCE
     ContractTemplate:
       type: object
       properties:
@@ -678,6 +1598,11 @@ components:
         contractType: { $ref: "#/components/schemas/ContractType" }
         ruleSetId: { type: string, example: R_GOODS_STD }
         ruleSetVersion: { type: string, example: "1.0.0" }
+        workflowId:
+          type: string
+          nullable: true
+          example: WF_GOODS_4STAGE
+          description: "mẫu mốc mà bản nháp từ mẫu này bắt đầu; null: mẫu mốc mặc định của loại"
         approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
         valueVnd: { $ref: "#/components/schemas/Vnd" }
         graceDays: { type: integer }
@@ -688,6 +1613,49 @@ components:
         code: { type: string }
         origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
         updatedAt: { type: string, format: date-time }
+    ApprovalTier:
+      type: object
+      required: [aboveVnd, policies]
+      properties:
+        aboveVnd:
+          type: string
+          pattern: "^(0|[1-9][0-9]{0,12})$"
+          description: Whole VND; the tier applies to a value strictly above it ("0" is every contract)
+        policies:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum:
+              [
+                AUTO_IF_ALL_CONDITIONS,
+                SINGLE_BUYER_APPROVAL,
+                DUAL_APPROVAL,
+                FINANCE_PLUS_OWNER,
+              ]
+    HistoryEntry:
+      type: object
+      required: [at, action, actorId, actorName, actorRole, changes]
+      properties:
+        at: { type: string, format: date-time }
+        action:
+          {
+            type: string,
+            description: "CREATE, UPDATE, or SYSTEM_WRITE (seed, older writes)",
+          }
+        actorId: { type: string }
+        actorName: { type: string }
+        actorRole: { type: string }
+        changes:
+          type: array
+          nullable: true
+          items:
+            type: object
+            required: [field, before, after]
+            properties:
+              field: { type: string }
+              before: { nullable: true }
+              after: { nullable: true }
     TemplatePatch:
       type: object
       additionalProperties: false
@@ -706,6 +1674,12 @@ components:
           pattern: "^(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)(;(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)){0,3}$"
           example: "CONTRACT_OWNER;SUPPLIER"
         ruleSetId: { type: string, example: R_SERVICE_STD }
+        workflowId:
+          type: string
+          nullable: true
+          pattern: "^[A-Z][A-Z0-9_]{1,59}$"
+          example: WF_SERVICE_3STAGE
+          description: "mẫu mốc đang dùng của đúng loại hợp đồng (422 `workflowId` INVALID_OPTION nếu không); null bỏ chọn; đổi loại mà không gửi thì bỏ chọn"
         documentBody: { type: string, maxLength: 20000 }
         active: { type: boolean }
     TemplateInput:
@@ -751,6 +1725,12 @@ components:
     Workflow:
       type: object
       properties:
+        version: { type: integer }
+        name: { type: string, example: "Cung cấp hàng hoá: 4 giai đoạn" }
+        description: { type: string }
+        active: { type: boolean }
+        origin: { type: string, enum: [SEED, APP] }
+        updatedAt: { type: string, format: date-time }
         ruleSetId: { type: string, example: R_SERVICE_STD }
         ruleSetVersion: { type: string, example: "1.0.0" }
         id: { $ref: "#/components/schemas/WorkflowTemplate" }
@@ -793,6 +1773,13 @@ components:
           type: integer
           minimum: 1
           description: The version of templateId the caller read; 409 VERSION_CONFLICT when it changed since.
+        workflowId:
+          type: string
+          pattern: "^[A-Z][A-Z0-9_]{1,59}$"
+          description: >
+            A milestone template (workflow) of the type. On POST the milestones are cut from it,
+            the type's default when left out; on PATCH another one cuts them again. One of another
+            type, or retired, is 422 INVALID_OPTION.
         ruleSetId:
           type: string
           minLength: 1
@@ -871,9 +1858,27 @@ components:
               }
     MilestoneInput:
       type: object
-      required: [sequence, paymentPercent, dueDate]
+      required: [paymentPercent, dueDate]
       properties:
-        sequence: { type: integer, minimum: 1, maximum: 8 }
+        sequence:
+          {
+            type: integer,
+            minimum: 1,
+            maximum: 8,
+            description: "the milestone kept; required unless `type` is sent",
+          }
+        type:
+          {
+            type: string,
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$",
+            description: "a new milestone of this milestone type of the rule set",
+          }
+        name:
+          {
+            type: string,
+            maxLength: 120,
+            description: 'the name of a milestone of type OTHER ("Mốc khác"), required for a new one; 422 INVALID_OPTION on other types. A milestone of type OTHER is always approved by a person (422 APPROVAL_REQUIRED for approval NONE; the contract owner under AUTO_IF_ALL_CONDITIONS)',
+          }
         paymentPercent:
           allOf:
             - $ref: "#/components/schemas/Percent"
@@ -890,6 +1895,12 @@ components:
           items: { $ref: "#/components/schemas/EventType" }
         latePenalty: { type: boolean }
         approval: { enum: [CONTRACT, NONE] }
+        evidenceNote:
+          {
+            type: string,
+            maxLength: 500,
+            description: "what the documents must show, in the drafter's words; printed in Article 4 of the sample and read by the approver; left out keeps it, empty clears it. Not in the contract package (SCW_CONTRACT_PACKAGE_V1)",
+          }
     Milestone:
       allOf:
         - $ref: "#/components/schemas/MilestoneInput"
@@ -900,8 +1911,8 @@ components:
             plannedVnd: { $ref: "#/components/schemas/Vnd" }
             source:
               {
-                enum: [WORKFLOW, EDITED],
-                description: "cut from the workflow or edited by hand",
+                enum: [WORKFLOW, EDITED, ADDED],
+                description: "cut from the workflow, edited by hand, or added by the drafter (not in the workflow)",
               }
     MilestoneDuty:
       type: object
@@ -1079,6 +2090,230 @@ components:
         endDate: { $ref: "#/components/schemas/IsoDate" }
         version: { type: integer }
         updatedAt: { type: string, format: date-time }
+    MilestoneSuggestionsInput:
+      type: object
+      required: [pages]
+      properties:
+        type:
+          {
+            type: string,
+            description: "Contract type code; its rule set gives the milestone types. Left out, the reader recognises the type among the active ones (terms.contractType) and types the milestones from that type's rule set",
+          }
+        valueVnd:
+          {
+            type: string,
+            pattern: "^[0-9]+$",
+            description: "Whole VND, to turn amounts into shares",
+          }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            type: object
+            required: [page, text]
+            properties:
+              page: { type: integer, minimum: 1, maximum: 200 }
+              text: { type: string, maxLength: 20000 }
+    MilestoneSuggestions:
+      type: object
+      required: [terms, milestones, totalPercent, problems, model]
+      properties:
+        terms:
+          type: object
+          description: >
+            The contract's own terms, for a draft started from the file (step 1): title, value,
+            period, the contract type it is about, the supplier as named, the late-delivery penalty
+            and the payment terms, each with the sentence it came from. A term not read, out of the
+            range the draft accepts, or of an unknown type is null; a value or period missing and a
+            term whose sentence the text does not contain are named in problems. The supplier is
+            only a name: the web matches it to the organisations it knows and the drafter confirms.
+          properties:
+            title: { type: string, nullable: true }
+            valueVnd:
+              {
+                type: string,
+                nullable: true,
+                pattern: "^[1-9][0-9]*$",
+                description: "Digits only",
+              }
+            valueQuote: { type: string, nullable: true }
+            startDate: { type: string, format: date, nullable: true }
+            endDate: { type: string, format: date, nullable: true }
+            periodQuote: { type: string, nullable: true }
+            contractType:
+              {
+                type: string,
+                nullable: true,
+                description: "An active contract type code",
+              }
+            contractTypeQuote: { type: string, nullable: true }
+            supplierName: { type: string, nullable: true, maxLength: 250 }
+            supplierTaxCode:
+              {
+                type: string,
+                nullable: true,
+                pattern: "^[0-9]{10}(-[0-9]{3})?$",
+              }
+            supplierQuote: { type: string, nullable: true }
+            graceDays:
+              { type: integer, nullable: true, minimum: 0, maximum: 60 }
+            penaltyRatePct:
+              {
+                type: string,
+                nullable: true,
+                description: 'Penalty per day, % with two decimals ("0.10")',
+              }
+            maxPenaltyPct: { type: string, nullable: true }
+            penaltyQuote: { type: string, nullable: true }
+            paymentTermDays:
+              { type: integer, nullable: true, minimum: 1, maximum: 180 }
+            latePaymentRatePct:
+              {
+                type: string,
+                nullable: true,
+                description: "Late payment interest, % per year with two decimals",
+              }
+            paymentQuote: { type: string, nullable: true }
+            problems:
+              type: array
+              items:
+                type: string
+                enum:
+                  [
+                    VALUE_MISSING,
+                    PERIOD_MISSING,
+                    VALUE_QUOTE_NOT_FOUND,
+                    PERIOD_QUOTE_NOT_FOUND,
+                    TYPE_QUOTE_NOT_FOUND,
+                    SUPPLIER_QUOTE_NOT_FOUND,
+                    PENALTY_QUOTE_NOT_FOUND,
+                    PAYMENT_QUOTE_NOT_FOUND,
+                  ]
+        milestones:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            properties:
+              sequence: { type: integer }
+              type:
+                {
+                  type: string,
+                  description: "A milestone type of the rule set, or OTHER",
+                }
+              name: { type: string }
+              paymentPercent:
+                {
+                  type: string,
+                  description: "Decimal string; empty when unreadable",
+                }
+              amountVnd:
+                {
+                  type: string,
+                  nullable: true,
+                  description: "The amount the contract gives instead of a share (digits); the service turns it into paymentPercent of the draft's value, else the contract's",
+                }
+              dueDate: { type: string, format: date, nullable: true }
+              dueText:
+                {
+                  type: string,
+                  nullable: true,
+                  description: "A relative deadline as worded",
+                }
+              dueAfter:
+                type: object
+                nullable: true
+                description: The relative deadline parsed (so many days after an event)
+                properties:
+                  days: { type: integer }
+                  workingDays: { type: boolean }
+                  from: { type: string, enum: [SIGNING, START, OTHER] }
+              suggestedDueDate:
+                type: string
+                format: date
+                nullable: true
+                description: >
+                  For a relative deadline from signing or the start: the date it falls on if the
+                  contract is signed on its start date (weekends skipped for working days, public
+                  holidays not). A suggestion the drafter may take, never saved by itself.
+              evidenceNote:
+                { type: string, nullable: true, description: "OTHER only" }
+              confidence: { type: string, enum: [high, medium, low] }
+              reason: { type: string }
+              quote: { type: string, description: "The contract's sentence" }
+              page: { type: integer }
+              problems:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    [
+                      QUOTE_NOT_FOUND,
+                      TYPE_REPLACED,
+                      PERCENT_INVALID,
+                      DUE_DATE_MISSING,
+                      DUE_OUTSIDE_PERIOD,
+                    ]
+        totalPercent: { type: string }
+        problems:
+          type: array
+          items: { type: string, enum: [NONE_FOUND, TOTAL_NOT_100, TOO_MANY] }
+        model: { type: string, description: "The model that answered" }
+    SampleInput:
+      type: object
+      description: What the drafting form holds so far; names are display text.
+      properties:
+        language: { type: string, enum: [vi, en] }
+        code: { type: string }
+        title: { type: string }
+        type: { type: string }
+        workflowId: { type: string }
+        buyer:
+          { type: string, description: "Default: the caller's organization" }
+        supplier: { type: string }
+        valueVnd: { type: string, description: Whole VND }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        graceDays: { type: integer }
+        penaltyRatePct: { type: string }
+        maxPenaltyPct: { type: string }
+        approvalPolicy: { type: string }
+        paymentTermDays: { type: integer, nullable: true }
+        latePaymentRatePct: { type: string, nullable: true }
+        documentBody: { type: string }
+        signers:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [party, name]
+            properties:
+              party: { type: string, enum: [BUYER, SUPPLIER] }
+              name: { type: string }
+        milestones:
+          type: array
+          items:
+            type: object
+            required: [sequence, type, name, paymentPercent, eventTypes]
+            properties:
+              sequence: { type: integer }
+              type: { type: string }
+              name: { type: string }
+              paymentPercent: { type: string }
+              plannedVnd: { type: string, nullable: true }
+              dueDate: { type: string, format: date, nullable: true }
+              eventTypes: { type: array, items: { type: string } }
+              latePenalty: { type: boolean, nullable: true }
+              approval: { type: string, enum: [CONTRACT, NONE] }
+              evidenceNote:
+                {
+                  type: string,
+                  maxLength: 500,
+                  description: "printed under the documents in Article 4",
+                }
     Contract:
       allOf:
         - $ref: "#/components/schemas/ContractSummary"
@@ -1109,6 +2344,14 @@ components:
                     example: "CONTRACT_OWNER;SUPPLIER",
                   }
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
+            removedMilestones:
+              type: array
+              description: Milestones of the workflow the drafter removed; emptied when the milestones are cut again
+              items:
+                type: object
+                properties:
+                  type: { type: string }
+                  name: { type: string }
             reviewerId: { type: string }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
             legalProfile:
@@ -1164,6 +2407,40 @@ components:
             activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
+    ApprovalTiers:
+      description: The approval tiers, from the lowest value up
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  data:
+                    type: object
+                    required: [id, version, tiers]
+                    properties:
+                      id: { type: string, example: DEFAULT }
+                      version: { type: integer }
+                      tiers:
+                        type: array
+                        items: { $ref: "#/components/schemas/ApprovalTier" }
+                      updatedAt:
+                        { type: string, format: date-time, nullable: true }
+    History:
+      description: The writes to the row, newest first
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  data:
+                    type: object
+                    required: [entries]
+                    properties:
+                      entries:
+                        type: array
+                        items: { $ref: "#/components/schemas/HistoryEntry" }
     Template:
       description: The template
       content:

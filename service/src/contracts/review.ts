@@ -5,9 +5,15 @@
  * approve the milestones under the approval policy.
  */
 import { CODES } from "./errors";
-import { executorProblems, sodProblems, type Member } from "./members";
+import {
+  executorProblems,
+  sodProblems,
+  type Member,
+  type SideOf,
+} from "./members";
 import { milestoneProblems, type Milestone } from "./milestones";
-import { APPROVAL_ROLES } from "./package";
+import { approvalRolesOf } from "./package";
+import { approvalPolicyProblems, type ApprovalTier } from "./legal";
 
 const MAX_SIGNERS = 4;
 
@@ -24,6 +30,10 @@ export interface ReviewDraft {
   signerRoles?: string;
   /** The approval policy (`SINGLE_BUYER_APPROVAL`…): the roles that approve each milestone. */
   approvalPolicy?: string;
+  /** Whole VND: above the line the policy needs two approvers (drafts saved before the check). */
+  valueVnd?: string;
+  /** The approval tiers the administrator set (`approval-tiers`); the defaults when not given. */
+  approvalTiers?: ApprovalTier[];
 }
 
 /** The party a signing role belongs to: the supplier's own role, every other one the buyer's. */
@@ -34,7 +44,10 @@ const partyOfRole = (role: string) =>
  * Every reason the draft cannot go to review yet, keyed by field like a 422 of the edits. Empty
  * when it may be sent.
  */
-export function reviewProblems(draft: ReviewDraft): Record<string, string> {
+export function reviewProblems(
+  draft: ReviewDraft,
+  sideOf?: SideOf,
+): Record<string, string> {
   const { milestones, members, signers } = draft;
   const problems: Record<string, string> = {
     // The milestones as they stand, checked as if they were sent again as edits.
@@ -47,7 +60,7 @@ export function reviewProblems(draft: ReviewDraft): Record<string, string> {
       })),
       { startDate: draft.startDate, endDate: draft.endDate },
     ),
-    ...executorProblems(members, milestones),
+    ...executorProblems(members, milestones, sideOf),
     ...sodProblems(members),
   };
 
@@ -79,13 +92,23 @@ export function reviewProblems(draft: ReviewDraft): Record<string, string> {
   }
   // Execution waits on each role of the policy to approve a milestone (`approvalRoles` of the
   // package); a role nobody on the buyer's side holds would leave the milestones stuck.
-  const needed = milestones.some((m) => m.approval !== "NONE")
-    ? (APPROVAL_ROLES[draft.approvalPolicy ?? ""] ?? [])
-    : [];
+  const needed = [
+    ...new Set(
+      milestones.flatMap((m) => approvalRolesOf(m, draft.approvalPolicy ?? "")),
+    ),
+  ];
   const missing = needed.filter(
     (role) =>
       !members.some((row) => row.party === "BUYER" && row.role === role),
   );
   if (missing.length) problems.members = CODES.APPROVAL_ROLE_MISSING;
+  Object.assign(
+    problems,
+    approvalPolicyProblems(
+      draft.valueVnd,
+      draft.approvalPolicy,
+      draft.approvalTiers,
+    ),
+  );
   return problems;
 }

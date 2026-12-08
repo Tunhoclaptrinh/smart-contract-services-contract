@@ -26,12 +26,14 @@ import { cutMilestones } from "./schedule";
 import {
   applyMilestoneEdits,
   milestoneProblems,
+  type RemovedMilestone,
   type Milestone,
 } from "./milestones";
 import {
   executorProblems,
   memberProblems,
   sodProblems,
+  type SideOf,
   type Member,
   type Party,
 } from "./members";
@@ -39,6 +41,8 @@ import { transitionEvents } from "./events";
 import {
   DEFAULT_PAYMENT_TERMS,
   legalProfileOf,
+  approvalPolicyProblems,
+  type ApprovalTier,
   penaltyCapProblems,
 } from "./legal";
 import { PACKAGE_STATES, toPackageTerms } from "./package";
@@ -106,7 +110,7 @@ function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
 }
 
 /** The signed organization claim may fall back to its id when no display name is known. */
-function organizationName(actor: Actor): string | undefined {
+export function organizationName(actor: Actor): string | undefined {
   const name = actor.roleChipOrganization?.trim();
   return name && name !== actor.organizationId ? name : undefined;
 }
@@ -220,7 +224,11 @@ function signerProblems(signers: Signer[] | undefined): Record<string, string> {
  * The terms checked on every write: the chassis' draft rules, the legal cap of the type's profile
  * (BR-A05, in place of the chassis' fixed 8%), signers and the supplier.
  */
-function termProblems(actor: Actor, terms: Record<string, unknown>) {
+function termProblems(
+  actor: Actor,
+  terms: Record<string, unknown>,
+  approvalTiers: ApprovalTier[],
+) {
   const problems: Record<string, string> = {
     ...draftProblems({
       title: String(terms.title ?? ""),
@@ -243,6 +251,10 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
       problems,
       penaltyCapProblems(String(terms.type), String(terms.maxPenaltyPct)),
     );
+  Object.assign(
+    problems,
+    approvalPolicyProblems(terms.valueVnd, terms.approvalPolicy, approvalTiers),
+  );
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
@@ -254,6 +266,18 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
  * have is dropped. Milestones left without an executor are caught when the draft is sent for
  * review (BR-A06).
  */
+/** Duties moved to the milestones' new numbers; those of a milestone no longer there dropped. */
+const renumberDuties = (members: Member[], renumbered: Map<number, number>) =>
+  members.map((member) => ({
+    ...member,
+    duties: member.duties
+      .filter((duty) => renumbered.has(duty.sequence))
+      .map((duty) => ({
+        ...duty,
+        sequence: renumbered.get(duty.sequence)!,
+      })),
+  }));
+
 const withoutStaleDuties = (members: Member[], sequences: number[]) =>
   members.map((member) => ({
     ...member,
@@ -286,6 +310,7 @@ export class ContractsService {
 
   /** POST /contracts: a draft of the caller's company from an active template (BR-A05 checked). */
   async create(actor: Actor, input: CreateContractDto) {
+    await this.templates.catalog.requireActiveType(input.type);
     const template = await this.templates.activeTemplate(
       actor,
       input.templateId,
@@ -336,11 +361,20 @@ export class ContractsService {
       startDate: input.startDate,
       endDate: input.endDate,
     };
-    const problems = termProblems(actor, terms);
+    const problems = termProblems(
+      actor,
+      terms,
+      await this.templates.catalog.approvalTiers(),
+    );
     if (Object.keys(problems).length) throw unprocessable(problems);
 
-    const workflow = await this.templates.standardWorkflow(input.type);
-    if (!workflow) throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
+    // The milestone template the drafter chose, else the template's, else the type's default.
+    const workflow = await this.templates.catalog.workflowFor(
+      input.type,
+      input.workflowId,
+      undefined,
+      typeof template.workflowId === "string" ? template.workflowId : undefined,
+    );
 
     const now = new Date().toISOString();
     const year = now.slice(0, 4);
@@ -396,6 +430,7 @@ export class ContractsService {
             signerRoles: template.signerRoles,
           },
           workflowTemplate: workflow.id,
+          removedMilestones: [],
           milestones: cutMilestones(
             workflow.stages as Stage[],
             terms.valueVnd,
@@ -514,11 +549,19 @@ export class ContractsService {
       version: _read,
       templateId: pickedTemplate,
       templateVersion: pickedVersion,
+      workflowId: pickedWorkflow,
       ...sent
     } = input;
     const changes = Object.fromEntries(
       Object.entries(sent).filter(([, value]) => value !== undefined),
-    ) as Omit<UpdateContractDto, "version" | "templateId" | "templateVersion">;
+    ) as Omit<
+      UpdateContractDto,
+      "version" | "templateId" | "templateVersion" | "workflowId"
+    >;
+    const typeChanged =
+      changes.type !== undefined && changes.type !== current.type;
+    if (typeChanged)
+      await this.templates.catalog.requireActiveType(changes.type!);
     const terms: Record<string, unknown> = { ...current, ...changes };
     // Another template: checked like a new draft's (active, the version read), copied again below.
     const switching =
@@ -546,19 +589,33 @@ export class ContractsService {
           )
         : await this.contractRuleSet(current);
     if (!ruleSet) throw unprocessable({ ruleSetId: "INVALID_OPTION" });
-    const problems = termProblems(actor, terms);
+    const problems = termProblems(
+      actor,
+      terms,
+      await this.templates.catalog.approvalTiers(),
+    );
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const recut =
       changes.type !== undefined ||
+      pickedWorkflow !== undefined ||
       changes.startDate !== undefined ||
       changes.endDate !== undefined ||
       changes.valueVnd !== undefined;
+    // Cut again from the template asked for; a new type starts from its default, otherwise the
+    // draft keeps the template it was cut from (even if retired since).
     const workflow = recut
-      ? await this.templates.standardWorkflow(String(terms.type))
+      ? await this.templates.catalog.workflowFor(
+          String(terms.type),
+          pickedWorkflow ??
+            (typeChanged || !current.workflowTemplate
+              ? undefined
+              : String(current.workflowTemplate)),
+          current.workflowTemplate
+            ? String(current.workflowTemplate)
+            : undefined,
+        )
       : undefined;
-    if (recut && !workflow)
-      throw new ConflictException(CODES.WORKFLOW_UNAVAILABLE);
 
     const updated = await this.repo.transact(
       [CONTRACT_DRAFTS],
@@ -591,6 +648,8 @@ export class ContractsService {
             switchedTemplate(row, template, terms, ruleSet, changes)),
           ...(workflow && {
             workflowTemplate: workflow.id,
+            // Cut again from the workflow: nothing differs from it any more.
+            removedMilestones: [],
             milestones: cutMilestones(
               workflow.stages as Stage[],
               String(terms.valueVnd),
@@ -627,6 +686,42 @@ export class ContractsService {
       startDate: String(current.startDate),
       endDate: String(current.endDate),
     });
+    // A new milestone is of an active type of the contract's rule set: decision scores only those.
+    const ruleSetId = String(
+      current.ruleSetId ??
+        (current.templateSnapshot as { ruleSetId?: string })?.ruleSetId,
+    );
+    const types = await this.templates.catalog.milestoneTypes(ruleSetId);
+    const defaults = (type: string) => {
+      const row = types.find((item) => item.type === type);
+      return row
+        ? {
+            type,
+            name: String(row.name),
+            eventTypes: row.eventTypes as string[],
+            latePenalty: row.latePenalty !== false,
+          }
+        : undefined;
+    };
+    for (const [index, edit] of input.milestones.entries())
+      if (edit.type !== undefined && !defaults(edit.type))
+        problems[`milestones.${index}.type`] = "MILESTONE_TYPE_NOT_IN_RULE_SET";
+    // Documents from the catalogue; one retired since may stay on the milestone asking for it.
+    for (const [index, edit] of input.milestones.entries()) {
+      if (!edit.eventTypes) continue;
+      const kept =
+        (edit.type === undefined &&
+          milestones.find((m) => m.sequence === edit.sequence)?.eventTypes) ||
+        [];
+      Object.assign(
+        problems,
+        await this.templates.catalog.eventProblems(
+          edit.eventTypes,
+          `milestones.${index}.eventTypes`,
+          kept,
+        ),
+      );
+    }
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const updated = await this.repo.transact(
@@ -635,12 +730,23 @@ export class ContractsService {
         const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
+        const applied = applyMilestoneEdits(
+          milestones,
+          input.milestones,
+          String(row.valueVnd),
+          defaults,
+        );
         Object.assign(row, {
-          milestones: applyMilestoneEdits(
-            milestones,
-            input.milestones,
-            String(row.valueVnd),
+          milestones: applied.milestones,
+          // Duties follow their milestone to its new number; those of a removed one go.
+          members: renumberDuties(
+            (row.members ?? []) as Member[],
+            applied.renumbered,
           ),
+          removedMilestones: [
+            ...((row.removedMilestones ?? []) as RemovedMilestone[]),
+            ...applied.removed,
+          ],
           confirmations: [],
           version: row.version + 1,
           updatedAt: new Date().toISOString(),
@@ -678,7 +784,11 @@ export class ContractsService {
         milestones.map((milestone) => milestone.sequence),
         actor.id,
       ),
-      ...executorProblems(members, milestones),
+      ...executorProblems(
+        members,
+        milestones,
+        await this.templates.catalog.sideOf(),
+      ),
       ...sodProblems(members),
     };
     if (Object.keys(problems).length) throw unprocessable(problems);
@@ -717,7 +827,13 @@ export class ContractsService {
       throw new ConflictException(CODES.INVALID_TRANSITION);
     if (current.version !== input.version)
       throw new ConflictException(staleCode(input.action));
-    const changes = this.transitionChanges(actor, current, input);
+    const changes = this.transitionChanges(
+      actor,
+      current,
+      input,
+      await this.templates.catalog.sideOf(),
+      await this.templates.catalog.approvalTiers(),
+    );
 
     // The outbox is written in the same transaction: the event exists if and only if the step does.
     const updated = await this.repo.transact(
@@ -871,25 +987,46 @@ export class ContractsService {
     actor: Actor,
     current: RecordEntity,
     input: TransitionDto,
+    sideOf: SideOf,
+    approvalTiers: ApprovalTier[],
   ): (row: RecordEntity) => Record<string, unknown> {
     const reason = input.reason?.trim() || null;
     switch (input.action) {
+      case "SEND_TO_SIGN":
       case "SUBMIT_REVIEW": {
-        const problems = reviewProblems({
-          startDate: String(current.startDate),
-          endDate: String(current.endDate),
-          milestones: (current.milestones ?? []) as Milestone[],
-          members: (current.members ?? []) as Member[],
-          signers: (current.signers ?? []) as Signer[],
-          signerRoles: (current.templateSnapshot as { signerRoles?: string })
-            ?.signerRoles,
-          approvalPolicy: String(current.approvalPolicy),
-        });
+        const problems = reviewProblems(
+          {
+            startDate: String(current.startDate),
+            endDate: String(current.endDate),
+            milestones: (current.milestones ?? []) as Milestone[],
+            members: (current.members ?? []) as Member[],
+            signers: (current.signers ?? []) as Signer[],
+            signerRoles: (current.templateSnapshot as { signerRoles?: string })
+              ?.signerRoles,
+            approvalPolicy: String(current.approvalPolicy),
+            valueVnd: String(current.valueVnd),
+            approvalTiers,
+          },
+          sideOf,
+        );
+        // Straight to signing there is no CONFIRM to record the parties' names, which the
+        // package needs: the buyer's comes from the caller's token, the supplier's from the terms.
+        const buyerName =
+          (current.buyerName as string | undefined)?.trim() ||
+          organizationName(actor);
+        if (input.action === "SEND_TO_SIGN") {
+          if (!(current.supplierName as string | undefined)?.trim())
+            problems.supplierName = "REQUIRED";
+          if (!buyerName) problems.buyerName = "REQUIRED";
+        }
         if (Object.keys(problems).length) throw unprocessable(problems);
         // The supplier's members see the contract from now on (BR-A01); a new round of review
-        // starts with no confirmation.
+        // starts with no confirmation. Sent to signing, it is ready for a session at once.
         return () => ({
-          state: TRANSITIONS.SUBMIT_REVIEW.to,
+          ...(input.action === "SEND_TO_SIGN" && !current.buyerName
+            ? { buyerName }
+            : {}),
+          state: TRANSITIONS[input.action].to,
           sentForReview: true,
           confirmations: [],
         });
@@ -933,6 +1070,13 @@ export class ContractsService {
           };
         };
       }
+      case "REOPEN":
+        // Hidden from the supplier again until it is sent anew (BR-A01).
+        return () => ({
+          state: TRANSITIONS.REOPEN.to,
+          sentForReview: false,
+          confirmations: [],
+        });
       case "CANCEL":
         return () => ({ state: TRANSITIONS.CANCEL.to, cancelReason: reason });
       // Signing (TV3): a session opens (terms frozen), is abandoned (compensation) or completes.
@@ -1016,6 +1160,8 @@ export class ContractsService {
       templateVersion: row.templateVersion,
       templateSnapshot: row.templateSnapshot,
       workflowTemplate: row.workflowTemplate,
+      // Milestones of the workflow the drafter removed; added ones are `source: "ADDED"`.
+      removedMilestones: row.removedMilestones ?? [],
       reviewerId: row.reviewerId,
       approvalPolicy: row.approvalPolicy,
       legalProfile: row.legalProfile ?? legalProfileOf(String(row.type)).code,

@@ -210,3 +210,142 @@ test("only the administrator writes templates or lists the retired ones", async 
   assert.equal(hidden.status, 403);
   assert.equal((await hidden.json()).code, "PERMISSION_DENIED");
 });
+
+test("a template names its milestone template; a draft of it starts from that one", async () => {
+  // A milestone template of another type is refused.
+  const other = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "SERVICE_GOODS_WF", workflowId: "WF_GOODS_2STAGE" }),
+  );
+  assert.equal(other.status, 422);
+  assert.deepEqual((await other.json()).errors, [
+    { field: "workflowId", code: "INVALID_OPTION" },
+  ]);
+
+  const res = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({
+      code: "GOODS_TWO_STAGES",
+      contractType: "GOODS_SUPPLY",
+      workflowId: "WF_GOODS_2STAGE",
+    }),
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).data.workflowId, "WF_GOODS_2STAGE");
+
+  const draft = await call("POST", "/contracts", owner, {
+    templateId: "GOODS_TWO_STAGES",
+    templateVersion: 1,
+    title: "Cung cấp máy in",
+    type: "GOODS_SUPPLY",
+    supplierId: "S015",
+    valueVnd: "300000000",
+    startDate: "2027-01-05",
+    endDate: "2027-06-30",
+  });
+  assert.equal(draft.status, 201, JSON.stringify(await draft.clone().json()));
+  const { data } = await draft.json();
+  assert.equal(data.workflowTemplate, "WF_GOODS_2STAGE");
+  assert.equal(data.milestones.length, 2);
+
+  // Another type drops it; null clears it back to the type's default.
+  const moved = await call("PATCH", "/templates/GOODS_TWO_STAGES", admin, {
+    version: 1,
+    contractType: "SERVICES",
+  });
+  assert.equal((await moved.json()).data.workflowId, null);
+  const set = await call("PATCH", "/templates/GOODS_TWO_STAGES", admin, {
+    version: 2,
+    workflowId: "WF_SERVICE_3STAGE",
+  });
+  assert.equal((await set.json()).data.workflowId, "WF_SERVICE_3STAGE");
+  const cleared = await call("PATCH", "/templates/GOODS_TWO_STAGES", admin, {
+    version: 3,
+    workflowId: null,
+  });
+  assert.equal((await cleared.json()).data.workflowId, null);
+});
+
+test("a template's history shows who changed which fields, newest first; only its editors read it", async () => {
+  const created = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "HISTORY_KEPT", name: "Mẫu có lịch sử" }),
+  );
+  assert.equal(created.status, 201);
+  const edited = await call("PATCH", "/templates/HISTORY_KEPT", admin, {
+    version: 1,
+    name: "Mẫu có lịch sử, đã sửa",
+    penaltyRatePct: "0.5",
+  });
+  assert.equal(edited.status, 200);
+
+  const res = await call("GET", "/templates/HISTORY_KEPT/history", admin);
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const { entries } = (await res.json()).data;
+  assert.deepEqual(
+    entries.map((e) => e.action),
+    ["UPDATE", "CREATE"],
+  );
+  const [update, create] = entries;
+  assert.equal(update.actorName, "u-admin");
+  assert.equal(update.actorRole, "SYSTEM_ADMIN");
+  const field = (name) => update.changes.find((c) => c.field === name);
+  assert.deepEqual(field("name"), {
+    field: "name",
+    before: "Mẫu có lịch sử",
+    after: "Mẫu có lịch sử, đã sửa",
+  });
+  assert.deepEqual(field("penaltyRatePct"), {
+    field: "penaltyRatePct",
+    before: "0.20",
+    after: "0.50",
+  });
+  assert.ok(
+    !update.changes.some((c) => c.field === "updatedBy"),
+    "bookkeeping fields are left out",
+  );
+  assert.equal(
+    create.changes.find((c) => c.field === "name").after,
+    "Mẫu có lịch sử",
+  );
+
+  const forbidden = await call("GET", "/templates/HISTORY_KEPT/history", owner);
+  assert.equal(forbidden.status, 403);
+  const missing = await call("GET", "/templates/NOPE/history", admin);
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, "RECORD_NOT_FOUND");
+});
+
+test("a template is deleted only when made here and no draft started from it", async () => {
+  const made = await call(
+    "POST",
+    "/templates",
+    admin,
+    template({ code: "MADE_BY_MISTAKE" }),
+  );
+  assert.equal(made.status, 201);
+  const drafter = await call("DELETE", "/templates/MADE_BY_MISTAKE", owner);
+  assert.equal(drafter.status, 403);
+  const deleted = await call("DELETE", "/templates/MADE_BY_MISTAKE", admin);
+  assert.equal(deleted.status, 204);
+  const all = (
+    await (await call("GET", "/templates?includeInactive=true", admin)).json()
+  ).data;
+  assert.ok(!all.contractTemplates.some((t) => t.id === "MADE_BY_MISTAKE"));
+
+  // A seed template and one a draft was started from are retired instead.
+  const seed = await call("DELETE", "/templates/BUYER_FIRST", admin);
+  assert.equal(seed.status, 409);
+  assert.equal((await seed.json()).code, "SEED_NOT_DELETABLE");
+  const used = await call("DELETE", "/templates/GOODS_TWO_STAGES", admin);
+  assert.equal(used.status, 409);
+  assert.equal((await used.json()).code, "STILL_IN_USE");
+  const missing = await call("DELETE", "/templates/NOPE", admin);
+  assert.equal(missing.status, 404);
+});

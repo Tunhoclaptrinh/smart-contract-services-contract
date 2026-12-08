@@ -77,7 +77,7 @@ const draft = (overrides = {}) => ({
   title: "Cung cấp máy tính",
   type: "GOODS_SUPPLY",
   supplierId: "S015",
-  valueVnd: "1234570000",
+  valueVnd: "934570000",
   startDate: "2026-12-01",
   endDate: "2027-03-01",
   ...overrides,
@@ -128,7 +128,7 @@ test("milestones are cut from the workflow of the type and total the contract va
     ],
   );
   const total = data.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n);
-  assert.equal(total, 1234570000n, "amounts total the value exactly");
+  assert.equal(total, 934570000n, "amounts total the value exactly");
   // Due dates inside the period, not decreasing, the last one on the end date (BR-A04).
   const dates = data.milestones.map((m) => m.dueDate);
   assert.deepEqual([...dates].sort(), dates);
@@ -407,17 +407,17 @@ test("PATCH needs the version read; an edit raises it and a new type cuts new mi
   const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 1,
     type: "SOFTWARE_IMPLEMENTATION",
-    valueVnd: "2000000000",
+    valueVnd: "950000000",
   });
   assert.equal(edited.status, 200);
   const after = (await edited.json()).data;
   assert.equal(after.version, 2);
-  assert.equal(after.valueVnd, "2000000000");
+  assert.equal(after.valueVnd, "950000000");
   assert.equal(after.workflowTemplate, "WF_SOFTWARE_5STAGE");
   assert.equal(after.milestones.length, 5);
   assert.equal(
     after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
-    2000000000n,
+    950000000n,
   );
 
   const capped = await call("PATCH", `/contracts/${data.id}`, owner, {
@@ -467,7 +467,7 @@ test("PUT milestones edits shares and dates; amounts recomputed, version raised"
   assert.deepEqual(after.milestones[1].eventTypes, ["DELIVERY", "INVOICE"]);
   assert.equal(
     after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
-    1234570000n,
+    934570000n,
     "amounts still total the value",
   );
   assert.deepEqual(after.confirmations, []);
@@ -497,9 +497,16 @@ test("PUT milestones: BR-A03 split, BR-A04 dates and a missing milestone are 422
     { field: "milestones.3.dueDate", code: "MILESTONE_DATES_INVALID" },
   ]);
 
-  const missing = await put(goodsEdits(data.milestones).slice(0, 3));
-  assert.equal(missing.status, 422);
-  assert.equal((await missing.json()).code, "MILESTONE_EDIT_INVALID");
+  // Removing a milestone leaves the shares short of 100.
+  const short = await put(goodsEdits(data.milestones).slice(0, 3));
+  assert.equal(short.status, 422);
+  assert.equal((await short.json()).code, "PAYMENT_SPLIT_INVALID");
+  const unknown = await put([
+    ...goodsEdits(data.milestones).slice(0, 3),
+    { sequence: 7, paymentPercent: "10", dueDate: "2026-12-01" },
+  ]);
+  assert.equal(unknown.status, 422);
+  assert.equal((await unknown.json()).code, "MILESTONE_EDIT_INVALID");
 
   // Nothing was saved by the refused edits.
   const { data: unchanged } = await (
@@ -509,7 +516,7 @@ test("PUT milestones: BR-A03 split, BR-A04 dates and a missing milestone are 422
   assert.deepEqual(unchanged.milestones, data.milestones);
 });
 
-test("PUT milestones: unknown document 400, stale version 409, other people 404", async () => {
+test("PUT milestones: malformed document 400, unknown document 422, stale version 409, other people 404", async () => {
   const { data } = await (await create()).json();
   const edits = goodsEdits(data.milestones);
 
@@ -517,7 +524,21 @@ test("PUT milestones: unknown document 400, stale version 409, other people 404"
     version: 1,
     milestones: goodsEdits(data.milestones, { 1: { eventTypes: ["PHOTO"] } }),
   });
-  assert.equal(unknown.status, 400);
+  assert.equal(unknown.status, 422);
+  assert.match(
+    JSON.stringify(await unknown.json()),
+    /milestones\.0\.eventTypes.*INVALID_OPTION/,
+  );
+  const malformed = await call(
+    "PUT",
+    `/contracts/${data.id}/milestones`,
+    owner,
+    {
+      version: 1,
+      milestones: goodsEdits(data.milestones, { 1: { eventTypes: ["photo"] } }),
+    },
+  );
+  assert.equal(malformed.status, 400);
 
   const stale = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
     version: 5,
@@ -533,6 +554,180 @@ test("PUT milestones: unknown document 400, stale version 409, other people 404"
     });
     assert.equal(res.status, 404);
   }
+});
+
+test("PUT milestones adds a milestone of the rule set and removes one; duties follow, the draft shows it differs", async () => {
+  const { data } = await (await create()).json();
+  const members = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: [
+      {
+        userId: "u-owner",
+        party: "BUYER",
+        role: "CONTRACT_OWNER",
+        duties: [
+          { sequence: 2, duty: "APPROVER" },
+          { sequence: 3, duty: "APPROVER" },
+        ],
+      },
+      {
+        userId: "u-legal",
+        party: "BUYER",
+        duties: [
+          { sequence: 1, duty: "EXECUTOR" },
+          { sequence: 3, duty: "EXECUTOR" },
+        ],
+        eventTypes: ["CONTRACT_SIGNED", "ACCEPTANCE"],
+      },
+      {
+        userId: "u-supplier",
+        party: "SUPPLIER",
+        duties: [
+          { sequence: 2, duty: "EXECUTOR" },
+          { sequence: 4, duty: "EXECUTOR" },
+        ],
+        eventTypes: ["DELIVERY", "WARRANTY_COMPLETED"],
+      },
+    ],
+  });
+  assert.equal(
+    members.status,
+    200,
+    JSON.stringify(await members.clone().json()),
+  );
+  const [signing, delivery, acceptance, warranty] = data.milestones;
+  const edits = (type) => [
+    {
+      sequence: signing.sequence,
+      paymentPercent: "30",
+      dueDate: signing.dueDate,
+    },
+    { type, paymentPercent: "20", dueDate: delivery.dueDate },
+    {
+      sequence: acceptance.sequence,
+      paymentPercent: "50",
+      dueDate: acceptance.dueDate,
+    },
+  ];
+  const outside = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
+    version: 2,
+    milestones: edits("PHOTO_SHOOT"),
+  });
+  assert.equal(outside.status, 422);
+  assert.match(
+    JSON.stringify(await outside.json()),
+    /milestones\.1\.type.*MILESTONE_TYPE_NOT_IN_RULE_SET/,
+  );
+
+  const res = await call("PUT", `/contracts/${data.id}/milestones`, owner, {
+    version: 2,
+    milestones: edits("WARRANTY"),
+  });
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.deepEqual(
+    after.milestones.map((m) => [m.sequence, m.type, m.source]),
+    [
+      [1, signing.type, "EDITED"],
+      [2, "WARRANTY", "ADDED"],
+      [3, acceptance.type, "EDITED"],
+    ],
+  );
+  // Named and filled from the milestone type catalogue.
+  assert.equal(after.milestones[1].name, "Bảo hành");
+  assert.deepEqual(after.milestones[1].eventTypes, warranty.eventTypes);
+  // Delivery and the workflow's warranty were removed; acceptance moved from 3 to 3.
+  assert.deepEqual(
+    after.removedMilestones.map((m) => m.type),
+    [delivery.type, warranty.type],
+  );
+  // Duties of removed milestones go; the others keep their milestone under its new number.
+  assert.deepEqual(
+    after.members.map((m) => [m.userId, m.duties.map((d) => d.sequence)]),
+    [
+      ["u-owner", [3]],
+      ["u-legal", [1, 3]],
+      ["u-supplier", []],
+    ],
+  );
+});
+
+test('a drafter adds a "Mốc khác" they name; a person always approves it', async () => {
+  const { data } = await (await create()).json();
+  const [signing, delivery, acceptance, warranty] = data.milestones;
+  const kept = (m, paymentPercent) => ({
+    sequence: m.sequence,
+    paymentPercent,
+    dueDate: m.dueDate,
+  });
+  const other = (extra) => ({
+    type: "OTHER",
+    paymentPercent: "10",
+    dueDate: acceptance.dueDate,
+    ...extra,
+  });
+  const put = (milestones, version = 1) =>
+    call("PUT", `/contracts/${data.id}/milestones`, owner, {
+      version,
+      milestones,
+    });
+  const list = (custom) => [
+    kept(signing, "20"),
+    kept(delivery, "30"),
+    custom,
+    kept(acceptance, "30"),
+    kept(warranty, "10"),
+  ];
+
+  const unnamed = await put(list(other()));
+  assert.equal(unnamed.status, 422);
+  assert.match(
+    JSON.stringify(await unnamed.json()),
+    /milestones\.2\.name.*REQUIRED/,
+  );
+  const waived = await put(list(other({ name: "Lắp đặt", approval: "NONE" })));
+  assert.equal(waived.status, 422);
+  assert.match(
+    JSON.stringify(await waived.json()),
+    /milestones\.2\.approval.*APPROVAL_REQUIRED/,
+  );
+  const renamed = await put([
+    { ...kept(signing, "20"), name: "Ký" },
+    kept(delivery, "30"),
+    kept(acceptance, "40"),
+    kept(warranty, "10"),
+  ]);
+  assert.equal(renamed.status, 422);
+  assert.match(
+    JSON.stringify(await renamed.json()),
+    /milestones\.0\.name.*INVALID_OPTION/,
+  );
+
+  const res = await put(
+    list(
+      other({
+        name: "  Lắp đặt tại công trường ",
+        eventTypes: ["ACCEPTANCE"],
+        evidenceNote: " Có chữ ký kỹ thuật hai bên, kèm ảnh tại công trường ",
+      }),
+    ),
+  );
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.deepEqual(
+    [
+      after.milestones[2].type,
+      after.milestones[2].name,
+      after.milestones[2].approval,
+    ],
+    ["OTHER", "Lắp đặt tại công trường", "CONTRACT"],
+  );
+  assert.equal(
+    after.milestones[2].evidenceNote,
+    "Có chữ ký kỹ thuật hai bên, kèm ảnh tại công trường",
+  );
+  // A kept milestone not given a requirement keeps none.
+  assert.equal(after.milestones[0].evidenceNote, "");
 });
 
 // PUT /contracts/{id}/members (task 6): duties on the four GOODS milestones.
@@ -865,7 +1060,7 @@ test("BR-A08: a confirmation of terms that changed is reset", async () => {
   await move(data.id, supplier, "REQUEST_CHANGES", 2, "Sửa giá");
   await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 2,
-    valueVnd: "1300000000",
+    valueVnd: "990000000",
   });
   const resent = (await (await move(data.id, owner, "SUBMIT_REVIEW", 3)).json())
     .data;
@@ -1090,7 +1285,7 @@ test("GET package: the agreed terms in the package's shape, members only", async
   assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
   const terms = (await res.json()).data;
   assert.equal(terms.contract.id, data.id);
-  assert.equal(terms.contract.valueVnd, "1234570000");
+  assert.equal(terms.contract.valueVnd, "934570000");
   assert.equal(terms.contract.legalProfile, "COMMERCIAL");
   assert.deepEqual(terms.parties, {
     buyer: { id: "B010", name: "Nova An Business JSC" },
@@ -1342,4 +1537,112 @@ test("PATCH refuses a template that is not active or changed since read (409)", 
     templateId: "THREE_PARTY",
   });
   assert.equal(ok.status, 200);
+});
+
+// As CodeCash: a finished draft goes straight to signing, no review round (agreed 2026-12-04).
+/** A ready draft whose terms name the supplier, as the web sends them before signing. */
+const namedDraft = async () => {
+  const { data } = await (
+    await create({ signers, supplierName: "Phú Minh Technology JSC" })
+  ).json();
+  const res = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members: team(),
+  });
+  return (await res.json()).data;
+};
+test("SEND_TO_SIGN: a ready draft is agreed at once, the supplier sees it, contract.agreed", async () => {
+  const data = await namedDraft();
+  const supplierMove = await move(data.id, supplier, "SEND_TO_SIGN", 2);
+  assert.equal(supplierMove.status, 404, "the supplier cannot see a draft");
+  const res = await move(data.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  const after = (await res.json()).data;
+  assert.equal(after.state, "AGREED");
+  assert.deepEqual(after.confirmations, []);
+  const pkg = await call("GET", `/contracts/${data.id}/package`, owner);
+  assert.equal(pkg.status, 200, "the package names both parties");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    200,
+  );
+  assert.deepEqual(
+    outboxOf(data.id).map((e) => [e.type, e.data]),
+    [["contract.agreed", { contractId: data.id }]],
+  );
+  const lock = await move(data.id, owner, "LOCK", 2);
+  assert.equal(lock.status, 200, "signing may open a session");
+});
+
+test("SEND_TO_SIGN checks the draft like SUBMIT_REVIEW, and needs the supplier's name", async () => {
+  const { data } = await (await create({ signers })).json();
+  const res = await move(data.id, owner, "SEND_TO_SIGN", 1);
+  assert.equal(res.status, 422);
+  assert.deepEqual(outboxOf(data.id), []);
+
+  const unnamed = await readyDraft();
+  const refused = await move(unnamed.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(refused.status, 422);
+  assert.ok(
+    (await refused.json()).errors.some(
+      (e) => e.field === "supplierName" && e.code === "REQUIRED",
+    ),
+  );
+});
+
+test("REOPEN: the buyer takes an agreed contract back to a draft, hidden from the supplier", async () => {
+  const data = await namedDraft();
+  await move(data.id, owner, "SEND_TO_SIGN", 2);
+  const refused = await move(data.id, supplier, "REOPEN", 2);
+  assert.equal(refused.status, 403);
+  const res = await move(data.id, owner, "REOPEN", 2);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.state, "DRAFT");
+  assert.equal(
+    (await call("GET", `/contracts/${data.id}`, supplier)).status,
+    404,
+  );
+  const edit = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 2,
+    title: "Sửa sau khi mở lại",
+  });
+  assert.equal(edit.status, 200, "the terms may change again");
+
+  await move(data.id, owner, "SEND_TO_SIGN", 3);
+  await move(data.id, owner, "LOCK", 3);
+  const signing = await move(data.id, owner, "REOPEN", 3);
+  assert.equal(signing.status, 409, "not while a session holds it");
+});
+
+test("above 1 billion VND a draft needs two approvers on each payment", async () => {
+  const weak = await create({ valueVnd: "1500000000" });
+  assert.equal(weak.status, 422, JSON.stringify(await weak.clone().json()));
+  assert.deepEqual((await weak.json()).errors, [
+    { field: "approvalPolicy", code: "APPROVAL_POLICY_TOO_WEAK" },
+  ]);
+  const auto = await create({
+    valueVnd: "1500000000",
+    approvalPolicy: "AUTO_IF_ALL_CONDITIONS",
+  });
+  assert.equal(auto.status, 422);
+
+  // Exactly 1 billion (the seed templates' default) keeps one approver.
+  assert.equal((await create({ valueVnd: "1000000000" })).status, 201);
+  const strong = await create({
+    valueVnd: "1500000000",
+    approvalPolicy: "DUAL_APPROVAL",
+  });
+  assert.equal(strong.status, 201);
+
+  // Raising the value of a one-approver draft above the line is refused too.
+  const small = (await (await create()).json()).data;
+  const raised = await call("PATCH", `/contracts/${small.id}`, owner, {
+    version: small.version,
+    valueVnd: "3000000000",
+  });
+  assert.equal(raised.status, 422);
+  assert.equal(
+    (await raised.json()).errors[0].code,
+    "APPROVAL_POLICY_TOO_WEAK",
+  );
 });

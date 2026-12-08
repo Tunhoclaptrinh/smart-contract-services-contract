@@ -9,16 +9,20 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@sc/nest-common": "workspace:*",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
+    "openai": "^7.69.0",
+    "pdfkit": "^0.17.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
+    "@types/pdfkit": "^0.17.7",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1"
   }

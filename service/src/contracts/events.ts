@@ -7,7 +7,10 @@ import { newEvent, type Actor, type RecordEntity } from "@sc/nest-common";
 export const CONTRACT_EVENTS = {
   /** SUBMIT_REVIEW: the supplier (`partyId`) is asked to review the terms. */
   REVIEW_REQUESTED: "contract.review_requested",
-  /** Both parties confirmed the same version (BR-A08); signing (TV3) may open a session. */
+  /**
+   * The terms are ready to sign: both parties confirmed the same version (BR-A08), or the drafter
+   * sent the draft straight to signing (SEND_TO_SIGN); signing (TV3) may open a session.
+   */
   AGREED: "contract.agreed",
 } as const;
 
@@ -35,7 +38,8 @@ export function transitionEvents(
         data: { contractId: row.id, partyId: String(row.supplierId) },
       }),
     ];
-  if (to === "AGREED" && from === "IN_REVIEW")
+  // Agreed by both confirmations or sent straight to signing; UNLOCK (from SIGNING) is no news.
+  if (to === "AGREED" && from !== "SIGNING")
     return [
       newEvent({
         type: CONTRACT_EVENTS.AGREED,

@@ -9,7 +9,7 @@ import { configuredRuleSet } from "../templates/rule-sets";
 import { CODES } from "./errors";
 import { legalProfileOf } from "./legal";
 import type { Duty, Member } from "./members";
-import type { Milestone } from "./milestones";
+import { CUSTOM_MILESTONE, type Milestone } from "./milestones";
 
 /** States whose terms are final: the parties agreed, so the package may be built. */
 export const PACKAGE_STATES = new Set(["AGREED", "SIGNING", "ACTIVE"]);
@@ -25,6 +25,21 @@ export const APPROVAL_ROLES: Record<string, string[]> = {
   DUAL_APPROVAL: ["CONTRACT_OWNER", "SECONDARY_APPROVER"],
   FINANCE_PLUS_OWNER: ["CONTRACT_OWNER", "FINANCE_APPROVER"],
 };
+
+/**
+ * The roles that approve a milestone: the policy's, none when its approval was waived. A "Mốc
+ * khác" has no rule of its own in decision, so a person always approves it: the contract owner
+ * when the policy approves by conditions alone.
+ */
+export function approvalRolesOf(
+  milestone: { type: string; approval?: string },
+  policy: string,
+): string[] {
+  const roles = APPROVAL_ROLES[policy] ?? [];
+  if (milestone.type === CUSTOM_MILESTONE)
+    return roles.length ? [...roles] : ["CONTRACT_OWNER"];
+  return milestone.approval === "NONE" ? [] : [...roles];
+}
 
 type PackageMember = ContractPackageV1["members"][number];
 
@@ -104,10 +119,7 @@ export function toPackageTerms(row: RecordEntity): PackageTerms {
         percent: milestone.paymentPercent,
         plannedVnd: milestone.plannedVnd,
         requiredEvents: [...milestone.eventTypes],
-        approvalRoles:
-          milestone.approval === "NONE"
-            ? []
-            : [...(APPROVAL_ROLES[policy] ?? [])],
+        approvalRoles: approvalRolesOf(milestone, policy),
         graceDays: Number(row.graceDays),
         penaltyRatePct: String(row.penaltyRatePct),
         maxPenaltyPct: String(row.maxPenaltyPct),

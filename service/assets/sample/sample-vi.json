@@ -1,0 +1,181 @@
+{
+  "sample": "Tài liệu mẫu dùng thử, chưa ký",
+  "header": {
+    "nation": "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
+    "motto": "Độc lập - Tự do - Hạnh phúc",
+    "title": "HỢP ĐỒNG HÀNG HÓA / DỊCH VỤ"
+  },
+  "numberPrefix": "Số: ",
+  "basis": [
+    "Căn cứ Bộ luật Dân sự số 91/2015/QH13;",
+    "Căn cứ Luật Thương mại số 36/2005/QH11;",
+    "Căn cứ Luật Giao dịch điện tử số 20/2023/QH15;",
+    "Căn cứ nhu cầu và khả năng của các bên."
+  ],
+  "dateLine": "Hôm nay, ngày ... tháng ... năm ..., các bên gồm:",
+  "parties": {
+    "BUYER": "BÊN MUA (Bên A):",
+    "SUPPLIER": "NHÀ CUNG CẤP (Bên B):"
+  },
+  "intro": "Các bên thống nhất nội dung hợp đồng và cơ chế ký xác nhận dưới đây.",
+  "sections": [
+    {
+      "title": "Chủ thể và mục đích",
+      "body": "Bên mua: {buyer}. Nhà cung cấp: {supplier}. Số hợp đồng: {code}. Các bên thống nhất thực hiện nội dung công việc và trách nhiệm theo các điều khoản dưới đây."
+    },
+    {
+      "title": "Phạm vi công việc",
+      "body": "Nhà cung cấp thực hiện công việc ghi trong tên hợp đồng và từng mốc. Chỉ chứng từ thuộc đúng hợp đồng và đúng loại sự kiện mới được dùng để đánh giá."
+    },
+    {
+      "title": "Giá trị hợp đồng",
+      "body": "Giá trị hợp đồng: {valueMillion} đồng, đã bao gồm thuế giá trị gia tăng (VAT) và mọi chi phí để hoàn thành công việc. Giá trị được thanh toán theo các mốc tại Điều 4; tổng số tiền các mốc bằng giá trị hợp đồng."
+    },
+    {
+      "title": "Tiến độ và mốc thanh toán",
+      "body": "Các mốc dưới đây lấy từ quy trình của loại hợp đồng; hạn được chia theo thời hạn hợp đồng, mốc cuối đến hạn vào ngày kết thúc. Người rà soát đối chiếu và xác nhận lại trước khi ký. Một mốc chỉ được thanh toán khi có đủ chứng từ ghi ở cột \"Chứng từ cần có\", do đúng bên ghi trong ngoặc cung cấp."
+    },
+    {
+      "title": "Chứng từ nghiệm thu",
+      "body": "Mỗi chứng từ là tệp điện tử do bên có thẩm quyền nộp và ký xác nhận. Hóa đơn là hóa đơn điện tử theo Nghị định 123/2020/NĐ-CP và Thông tư 78/2021/TT-BTC, ghi ký hiệu, số, ngày lập, mã số thuế người bán và tổng tiền thanh toán bằng đúng số tiền của mốc; hóa đơn lập không sớm hơn ngày ký hợp đồng và mỗi hóa đơn chỉ dùng cho một mốc. Bên mua kiểm tra, yêu cầu bổ sung hoặc xác nhận nghiệm thu bằng văn bản."
+    },
+    {
+      "title": "Chính sách phê duyệt",
+      "body": "Chính sách phê duyệt: {approvalPolicyText}. Khoản thanh toán của một mốc chỉ được chi khi đồng thời có đủ chứng từ tại Điều 4, đủ phê duyệt theo chính sách này và không có tranh chấp đang mở về mốc đó. Việc ký hợp đồng không thay thế việc kiểm tra chứng từ và phê duyệt thanh toán."
+    },
+    {
+      "title": "Người ký và thứ tự ký",
+      "body": "Đại diện được chỉ định dưới đây ký lần lượt. Mỗi chữ ký gắn với tài liệu, danh tính người ký và thời gian xác nhận. Mọi thay đổi nội dung sau khi ký cần được các bên chấp thuận lại."
+    },
+    {
+      "title": "Phạt chậm và ân hạn",
+      "body": "Ngày bắt đầu: {startDate}. Ngày kết thúc: {endDate}. Thời gian ân hạn: {graceDays} ngày. Tỷ lệ phạt: {penaltyRatePct}% mỗi ngày. Mốc có áp phạt tại Điều 4 mà hoàn thành sau ngày đến hạn cộng thời gian ân hạn thì bị phạt theo tỷ lệ này, tính trên số tiền của mốc, cho mỗi ngày chậm. Ngày hoàn thành là ngày của chứng từ cuối cùng hợp lệ. Tiền phạt được trừ vào khoản thanh toán của chính mốc đó."
+    },
+    {
+      "title": "Giới hạn trách nhiệm",
+      "body": "Trần phạt: {maxPenaltyPct}%. Tổng tiền phạt chậm không vượt mức thỏa thuận và không vượt 8% giá trị phần nghĩa vụ bị vi phạm (Điều 301 Luật Thương mại 2005). Tiền thanh toán sau điều chỉnh không âm; chênh lệch cần được đối chiếu trong hồ sơ thanh toán."
+    },
+    {
+      "title": "Bảo hành và hỗ trợ",
+      "body": "Nhà cung cấp tiếp nhận yêu cầu hỗ trợ và thực hiện bảo hành theo phạm vi công việc. Mốc bảo hành hoàn tất khi có chứng từ xác nhận hoàn tất bảo hành; nếu hợp đồng chỉ ghi thời hạn bảo hành tương đối, các bên xác nhận ngày cụ thể khi rà soát."
+    },
+    {
+      "title": "Tranh chấp",
+      "body": "Khi có tranh chấp, các bên lập biên bản và tạm giữ khoản thanh toán liên quan. Khi có xác nhận giải quyết, các bên tiếp tục kiểm tra các điều kiện thanh toán còn lại. Nếu không giải quyết được bằng thương lượng, tranh chấp được đưa ra Tòa án có thẩm quyền."
+    },
+    {
+      "title": "Quản lý thay đổi",
+      "body": "Thay đổi phạm vi, giá trị hoặc tiến độ phải được lập thành phụ lục. Phụ lục điều chỉnh tiến độ (hạn mốc, ngày kết thúc) do Bên mua đề xuất kèm lý do và chỉ có hiệu lực khi Nhà cung cấp chấp thuận; mốc đã được quyết định thanh toán không thay đổi hạn. Điều khoản đã ký giữ nguyên; phụ lục được lưu cùng hợp đồng."
+    },
+    {
+      "title": "Hiệu lực và lưu trữ",
+      "body": "Hợp đồng có hiệu lực sau khi hoàn tất các lượt ký đã thỏa thuận. Khi mọi mốc đã được thanh toán hoặc đã đóng, các bên lập biên bản thanh lý hợp đồng; sau khi thanh lý không phát sinh thêm chứng từ hay khoản thanh toán. Các bên lưu bản gốc và hồ sơ kèm theo. Tài liệu này được tạo cho thử nghiệm, chưa ký và không dùng thay hợp đồng đã được rà soát."
+    }
+  ],
+  "fields": {
+    "valueMillion": {
+      "label": "Giá trị hợp đồng",
+      "value": "{value} đồng (đã gồm VAT)"
+    },
+    "startDate": {
+      "label": "Ngày bắt đầu",
+      "value": "{value}"
+    },
+    "endDate": {
+      "label": "Ngày kết thúc",
+      "value": "{value}"
+    },
+    "graceDays": {
+      "label": "Ân hạn",
+      "value": "{value} ngày"
+    },
+    "penaltyRatePct": {
+      "label": "Phạt trễ hạn",
+      "value": "{value}% mỗi ngày"
+    },
+    "maxPenaltyPct": {
+      "label": "Trần phạt",
+      "value": "{value}%"
+    }
+  },
+  "article": "Điều {number}. {title}",
+  "table": {
+    "index": "STT",
+    "milestone": "Mốc",
+    "share": "Tỷ lệ, số tiền",
+    "due": "Thời hạn",
+    "evidence": "Chứng từ cần có (bên cung cấp)",
+    "penalty": "Áp phạt",
+    "penaltyYes": "Có",
+    "penaltyNo": "Không",
+    "evidenceNote": "Yêu cầu: {note}"
+  },
+  "single": "Một người ký: chữ ký duy nhất hoàn tất quy trình ký của tài liệu này.",
+  "multiple": "Nhiều người ký: cần hoàn thành tất cả lượt theo thứ tự, có đại diện của hai bên.",
+  "sides": {
+    "BUYER": "Bên mua",
+    "SUPPLIER": "Nhà cung cấp"
+  },
+  "signatures": "Xác nhận và chữ ký",
+  "continued": "(tiếp)",
+  "review": "Đối chiếu toàn bộ tài liệu trước khi ký. Vùng trống bên dưới dành cho chữ ký; họ tên và thời gian ký được lưu cùng hồ sơ.",
+  "representative": {
+    "BUYER": "ĐẠI DIỆN BÊN MUA",
+    "SUPPLIER": "ĐẠI DIỆN NHÀ CUNG CẤP"
+  },
+  "signatureNote": "(Ký, ghi rõ họ tên và đóng dấu)",
+  "anchor": "VỊ TRÍ KÝ",
+  "original": {
+    "notice": "Bản hợp đồng mô phỏng, lập từ dữ liệu hợp đồng của Ban tổ chức để xem và đối chiếu",
+    "closing": "Hợp đồng có hiệu lực sau khi hoàn tất các lượt ký đã thỏa thuận. Các bên lưu bản gốc và hồ sơ kèm theo. Bản này được lập lại từ dữ liệu hợp đồng để xem trên hệ thống. Khi mọi mốc đã được thanh toán hoặc đã đóng, các bên lập biên bản thanh lý hợp đồng."
+  },
+  "milestoneTypes": {
+    "SIGNING": "Ký hợp đồng",
+    "DELIVERY": "Giao hàng",
+    "ACCEPTANCE": "Nghiệm thu",
+    "WARRANTY": "Bảo hành",
+    "KICKOFF": "Khởi động dịch vụ",
+    "INTERIM_DELIVERY": "Bàn giao giữa kỳ",
+    "FINAL_ACCEPTANCE": "Nghiệm thu cuối",
+    "WARRANTY_CLOSE": "Đóng bảo hành/hỗ trợ",
+    "REQUIREMENTS_APPROVAL": "Duyệt yêu cầu",
+    "UAT_PASS": "Đạt kiểm thử UAT",
+    "GO_LIVE_ACCEPTANCE": "Nghiệm thu vận hành",
+    "ACTIVATION": "Kích hoạt dịch vụ",
+    "SERVICE_COMPLETION": "Hoàn thành dịch vụ"
+  },
+  "pendingSigners": "Chưa chọn người ký: danh sách và thứ tự ký sẽ hiển thị tại đây sau khi bạn chọn người ký.",
+  "pendingSignerBlock": "NGƯỜI KÝ: CHƯA CHỌN",
+  "eventTypes": {
+    "CONTRACT_SIGNED": "Hợp đồng đã ký",
+    "KICKOFF_CONFIRMED": "Xác nhận khởi động",
+    "REQUIREMENTS_APPROVED": "Biên bản duyệt yêu cầu",
+    "UAT_PASSED": "Biên bản UAT đạt",
+    "ACCEPTANCE": "Biên bản nghiệm thu",
+    "DELIVERY": "Biên bản giao hàng",
+    "INVOICE": "Hoá đơn",
+    "GO_LIVE": "Xác nhận go-live",
+    "SERVICE_ACTIVATED": "Xác nhận kích hoạt",
+    "SERVICE_COMPLETED": "Xác nhận hoàn thành dịch vụ",
+    "WARRANTY_COMPLETED": "Hoàn tất bảo hành",
+    "APPROVAL": "Phê duyệt chi",
+    "REJECTION": "Từ chối",
+    "DISPUTE_OPENED": "Mở tranh chấp",
+    "DISPUTE_RESOLVED": "Đóng tranh chấp",
+    "OTHER": "Tài liệu kèm theo"
+  },
+  "approvalPolicies": {
+    "AUTO_IF_ALL_CONDITIONS": "tự động thanh toán khi đủ điều kiện, không cần phê duyệt",
+    "SINGLE_BUYER_APPROVAL": "Chủ hợp đồng của Bên mua phê duyệt",
+    "DUAL_APPROVAL": "Chủ hợp đồng và người phê duyệt cấp 2 của Bên mua cùng phê duyệt",
+    "FINANCE_PLUS_OWNER": "người phê duyệt tài chính và Chủ hợp đồng của Bên mua cùng phê duyệt"
+  },
+  "approvalExempt": "Các mốc sau không cần phê duyệt, được thanh toán khi đủ chứng từ và không có tranh chấp: {milestones}.",
+  "amountUnit": "đồng",
+  "scheduleNote": "Số tiền mỗi mốc bằng tỷ lệ nhân giá trị hợp đồng, làm tròn xuống đến đồng; mốc cuối nhận phần còn lại để tổng khớp giá trị hợp đồng.",
+  "relativeDue": "{months} tháng sau mốc {previous}",
+  "dueOpen": "Các bên xác nhận sau",
+  "relativeDueOne": "1 tháng sau mốc {previous}",
+  "partyIdentity": "Mã số thuế: {taxCode}. Địa chỉ: {address}.",
+  "paymentTerms": "Thời hạn thanh toán: Bên mua thanh toán mỗi mốc trong {paymentTermDays} ngày kể từ ngày mốc hoàn thành, tức ngày có đủ chứng từ tại Điều 5 (nếu có tranh chấp thì kể từ ngày tranh chấp được đóng). Thời gian phê duyệt nội bộ của Bên mua không kéo dài thời hạn này. Quá thời hạn, Bên mua trả lãi chậm trả {latePaymentRatePct}%/năm trên số tiền chậm trả, tính theo số ngày chậm (Điều 306 Luật Thương mại 2005); tiền lãi được cộng vào lệnh chi của mốc."
+}
