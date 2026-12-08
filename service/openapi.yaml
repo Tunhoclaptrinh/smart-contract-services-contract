@@ -1813,6 +1813,10 @@ components:
       type: object
       properties:
         id: { type: string, example: BUYER_FIRST }
+        organizationId:
+          type: string
+          description: "Tổ chức sở hữu mẫu; OPS là mẫu chung. Trả ở GET/POST/PATCH để web xác định quyền quản lý mẫu công ty."
+          example: B010
         version: { type: integer }
         name: { type: string, example: Bên mua ký trước }
         description: { type: string }

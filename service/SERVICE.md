@@ -6,6 +6,8 @@ trong khuôn; `scripts/new-service.sh` điền tên.
 
 ## Thông tin
 
+`GET /templates`, `POST /templates` và `PATCH /templates/{id}` trả `organizationId` trên mẫu hợp đồng: `OPS` là mẫu chung, mã công ty là mẫu riêng. Web dùng trường này để hiện nhãn và nút quản lý; service vẫn lọc công ty và kiểm quyền sở hữu khi ghi. Test HTTP bao phủ tạo, đọc, sửa và công ty khác bị từ chối.
+
 |                 |                                                                                    |
 | --------------- | ---------------------------------------------------------------------------------- |
 | Chủ             | TV2 – Bùi Duy Tuấn Anh (`tuananhuhuudu`)                                           |
