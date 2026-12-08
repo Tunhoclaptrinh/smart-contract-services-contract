@@ -110,7 +110,7 @@ function partyOf(actor: Actor, row: RecordEntity): Party | undefined {
 }
 
 /** The signed organization claim may fall back to its id when no display name is known. */
-function organizationName(actor: Actor): string | undefined {
+export function organizationName(actor: Actor): string | undefined {
   const name = actor.roleChipOrganization?.trim();
   return name && name !== actor.organizationId ? name : undefined;
 }

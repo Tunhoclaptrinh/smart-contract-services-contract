@@ -42,7 +42,7 @@ COPY --from=build /app/packages/nest-common/dist ./packages/nest-common/dist
 COPY packages/nest-common/package.json ./packages/nest-common/
 COPY --from=build /app/service/dist ./service/dist
 COPY service/package.json ./service/
-# Texts of CodeCash's contract sample: the names the catalogue seeds (src/contracts/sample-document.ts).
+# Fonts and texts of the draft sample PDF (src/contracts/sample-document.ts).
 COPY service/assets ./service/assets
 # Runtime files the service reads relative to REPO_ROOT: resource definitions and the permission matrix.
 COPY packages/contracts/resources.json packages/contracts/permissions.json ./packages/contracts/

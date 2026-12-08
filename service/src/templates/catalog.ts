@@ -450,6 +450,16 @@ export class CatalogService {
     return (type) => sides.get(type) ?? EVENT_SIDE[type];
   }
 
+  /** The catalogue by code, for the sample's Article 4 (names and parties). */
+  async evidenceByCode() {
+    return Object.fromEntries(
+      (await this.evidenceTypes(true)).map((row) => [
+        String(row.id),
+        { name: String(row.name), side: row.side as Party },
+      ]),
+    );
+  }
+
   /**
    * POST /templates/evidence-types (`milestone-templates:create`). Execution (TV3) and decision
    * (TV5) must know the code before a milestone asking for it can be released.

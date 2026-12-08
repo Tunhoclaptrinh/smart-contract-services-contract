@@ -11,6 +11,7 @@ import {
   RolesGuard,
 } from "@sc/nest-common";
 import { ContractsController } from "./contracts/contracts.controller";
+import { SamplesController } from "./contracts/samples.controller";
 import { ContractsService } from "./contracts/contracts.service";
 import { CatalogController } from "./templates/catalog.controller";
 import { CatalogService } from "./templates/catalog";
@@ -28,6 +29,8 @@ import { TemplatesService } from "./templates/templates.service";
     PermissionsController,
     TemplatesController,
     CatalogController,
+    // Before ContractsController, so /contracts/samples is never read as a contract id.
+    SamplesController,
     ContractsController,
   ],
   providers: [

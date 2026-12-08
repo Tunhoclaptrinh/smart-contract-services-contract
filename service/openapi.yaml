@@ -861,6 +861,33 @@ paths:
             description: "INVALID_FILTER, INVALID_SORT, INVALID_PAGINATION or a malformed field",
           }
         "401": { $ref: "#/components/responses/Problem" }
+  /contracts/samples:
+    post:
+      tags: [contracts]
+      summary: The typeset sample of a draft as a PDF (buyer side, `contracts:draft-write`)
+      description: >
+        For the preview beside the drafting form, as CodeCash `POST /contract-samples`: the same
+        texts and layout (Nghị định 30/2020/NĐ-CP), drawn with pdfkit instead of DOCX and
+        LibreOffice. Every field is optional; what is missing shows a placeholder. Without
+        `milestones` the milestones are cut from the type's milestone template (`workflowId`, else
+        the default), as a new draft would get them. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SampleInput" }
+      responses:
+        "200":
+          description: The PDF (not wrapped in the JSON envelope)
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED",
+          }
   /contracts/{id}:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -1818,7 +1845,7 @@ components:
           {
             type: string,
             maxLength: 500,
-            description: "what the documents must show, in the drafter's words; read by the approver; left out keeps it, empty clears it. Not in the contract package (SCW_CONTRACT_PACKAGE_V1)",
+            description: "what the documents must show, in the drafter's words; printed in Article 4 of the sample and read by the approver; left out keeps it, empty clears it. Not in the contract package (SCW_CONTRACT_PACKAGE_V1)",
           }
     Milestone:
       allOf:
@@ -2009,6 +2036,58 @@ components:
         endDate: { $ref: "#/components/schemas/IsoDate" }
         version: { type: integer }
         updatedAt: { type: string, format: date-time }
+    SampleInput:
+      type: object
+      description: What the drafting form holds so far; names are display text.
+      properties:
+        language: { type: string, enum: [vi, en] }
+        code: { type: string }
+        title: { type: string }
+        type: { type: string }
+        workflowId: { type: string }
+        buyer:
+          { type: string, description: "Default: the caller's organization" }
+        supplier: { type: string }
+        valueVnd: { type: string, description: Whole VND }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        graceDays: { type: integer }
+        penaltyRatePct: { type: string }
+        maxPenaltyPct: { type: string }
+        approvalPolicy: { type: string }
+        paymentTermDays: { type: integer, nullable: true }
+        latePaymentRatePct: { type: string, nullable: true }
+        documentBody: { type: string }
+        signers:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [party, name]
+            properties:
+              party: { type: string, enum: [BUYER, SUPPLIER] }
+              name: { type: string }
+        milestones:
+          type: array
+          items:
+            type: object
+            required: [sequence, type, name, paymentPercent, eventTypes]
+            properties:
+              sequence: { type: integer }
+              type: { type: string }
+              name: { type: string }
+              paymentPercent: { type: string }
+              plannedVnd: { type: string, nullable: true }
+              dueDate: { type: string, format: date, nullable: true }
+              eventTypes: { type: array, items: { type: string } }
+              latePenalty: { type: boolean, nullable: true }
+              approval: { type: string, enum: [CONTRACT, NONE] }
+              evidenceNote:
+                {
+                  type: string,
+                  maxLength: 500,
+                  description: "printed under the documents in Article 4",
+                }
     Contract:
       allOf:
         - $ref: "#/components/schemas/ContractSummary"
