@@ -14,6 +14,7 @@ import {
   MILESTONE_TEMPLATES,
   MILESTONE_TYPE_ROWS,
   PLATFORM_ORG,
+  TERM_STANDARD_ROWS,
   contractTypeSeeds,
   TYPE_DESCRIPTIONS,
   workflowSeeds,
@@ -25,6 +26,7 @@ import type {
   CreateMilestoneTypeDto,
   CreateWorkflowDto,
   SetApprovalTiersDto,
+  SetTermStandardsDto,
   StageDto,
   UpdateContractTypeDto,
   UpdateEvidenceTypeDto,
@@ -42,6 +44,12 @@ import { CUSTOM_MILESTONE } from "../contracts/milestones";
 import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { DEFAULT_APPROVAL_TIERS, type ApprovalTier } from "../contracts/legal";
+import {
+  DEFAULT_TERM_STANDARDS,
+  fallbackProblem,
+  STANDARD_FIELD_NAMES,
+  type TermStandard,
+} from "../contracts/standards";
 
 /** The platform's own settings row, every company's until its administrator sets its own. */
 export const DEFAULT_SETTINGS = APPROVAL_TIERS_ID;
@@ -49,7 +57,7 @@ export const DEFAULT_SETTINGS = APPROVAL_TIERS_ID;
 /**
  * The settings row a caller reads and edits: the platform's staff (SYSTEM_ADMIN) the default, a
  * company's people (ORG_ADMIN edits, CONTRACT_OWNER reads) their company's, as each customer's
- * administrator sets its own approval rules in Ironclad or Coupa.
+ * administrator sets its own approval rules and playbook in Ironclad or Coupa.
  */
 export const settingsOwner = (actor: Actor) =>
   actor.organizationId === PLATFORM_ORG
@@ -59,6 +67,7 @@ export const settingsOwner = (actor: Actor) =>
 /** Per-company settings: the collection and the field holding the value. */
 const SETTINGS = {
   "approval-tiers": { resource: APPROVAL_TIER_ROWS, key: "tiers" },
+  "term-standards": { resource: TERM_STANDARD_ROWS, key: "standards" },
 } as const;
 type SettingsKind = keyof typeof SETTINGS;
 
@@ -236,6 +245,7 @@ const CATALOG_ROWS = {
   "evidence-types": EVIDENCE_TYPE_ROWS,
   workflows: MILESTONE_TEMPLATES,
   "approval-tiers": APPROVAL_TIER_ROWS,
+  "term-standards": TERM_STANDARD_ROWS,
 } as const;
 
 /** The tiers from the lowest value up. */
@@ -292,6 +302,16 @@ export class CatalogService {
           id: APPROVAL_TIERS_ID,
           ...stamp,
           tiers: structuredClone(DEFAULT_APPROVAL_TIERS),
+          origin: "SEED",
+        });
+    });
+    // The platform's playbook, once: every company's until its administrator sets its own.
+    await this.repo.mutate(TERM_STANDARD_ROWS, (items) => {
+      if (!items.some((item) => item.id === DEFAULT_SETTINGS))
+        items.push({
+          id: DEFAULT_SETTINGS,
+          ...stamp,
+          standards: structuredClone(DEFAULT_TERM_STANDARDS),
           origin: "SEED",
         });
     });
@@ -778,7 +798,7 @@ export class CatalogService {
   }
 
   /**
-   * GET /templates/approval-tiers: the caller's settings (their company's, the
+   * GET /templates/{approval-tiers|term-standards}: the caller's settings (their company's, the
    * default for the platform's staff), with the version an edit sends back: 0 while the company
    * still follows the platform's (`inherited`), which comes along as `default` so the screen can
    * compare.
@@ -927,6 +947,69 @@ export class CatalogService {
   async resetApprovalTiers(actor: Actor) {
     await this.resetSettings("approval-tiers", actor);
     return this.getApprovalTiers(actor);
+  }
+
+  /** The playbook a buyer's drafts are compared with (`termWarnings`). */
+  async termStandards(organizationId?: string): Promise<TermStandard[]> {
+    return (
+      await this.effective(
+        "term-standards",
+        organizationId,
+        DEFAULT_TERM_STANDARDS,
+      )
+    ).value;
+  }
+
+  /** GET /templates/term-standards: the caller's playbook (`readSettings`). */
+  async getTermStandards(actor: Actor) {
+    const { value, ...rest } = await this.readSettings(
+      "term-standards",
+      actor,
+      DEFAULT_TERM_STANDARDS,
+    );
+    return { ...rest, standards: value };
+  }
+
+  /**
+   * PUT /templates/term-standards (`contract-templates:update`; ORG_ADMIN: their company's): the
+   * whole playbook, one position per term at most (422 `standards` TERM_DUPLICATE), a fallback
+   * never stricter than its standard (`standards.<i>.fallback` TERM_FALLBACK_STRICTER).
+   */
+  async setTermStandards(actor: Actor, input: SetTermStandardsDto) {
+    if (
+      new Set(input.standards.map((row) => row.field)).size !==
+      input.standards.length
+    )
+      throw unprocessable({ standards: "TERM_DUPLICATE" });
+    const standards: TermStandard[] = STANDARD_FIELD_NAMES.flatMap((field) => {
+      const row = input.standards.find((item) => item.field === field);
+      return row
+        ? [
+            {
+              field,
+              standard: row.standard,
+              fallback: row.fallback || null,
+              ...(row.note?.trim() ? { note: row.note.trim() } : {}),
+            },
+          ]
+        : [];
+    });
+    standards.forEach((row) => {
+      const problem = fallbackProblem(row);
+      if (problem)
+        throw unprocessable({
+          [`standards.${input.standards.findIndex((item) => item.field === row.field)}.fallback`]:
+            problem,
+        });
+    });
+    await this.writeSettings("term-standards", actor, standards, input.version);
+    return this.getTermStandards(actor);
+  }
+
+  /** DELETE /templates/term-standards: the company follows the platform's playbook again. */
+  async resetTermStandards(actor: Actor) {
+    await this.resetSettings("term-standards", actor);
+    return this.getTermStandards(actor);
   }
 
   /**

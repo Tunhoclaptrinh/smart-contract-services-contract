@@ -58,6 +58,7 @@ import {
   type UpdateMembersDto,
   type UpdateMilestonesDto,
 } from "./dto";
+import { termWarnings, type StandardField } from "./standards";
 import { CODES, unprocessable } from "./errors";
 import { upgradeContractMoney } from "./money";
 
@@ -540,16 +541,25 @@ export class ContractsService {
         ruleSetId: ruleSet.id,
         ruleSetVersion: ruleSet.version,
       }),
-      // The buyer's approval tiers are internal: only the buyer's people see them.
+      // The buyer's playbook and tiers are internal: only the buyer's people see them.
       ...(partyOf(actor, row) === "BUYER" && (await this.buyerView(row))),
     };
   }
 
-  /** What only the buyer sees: the approval tiers its draft started with. */
+  /** What only the buyer sees: the terms short of its playbook, its tiers. */
   private async buyerView(row: RecordEntity) {
     return {
+      termWarnings: await this.playbook(row),
       approvalTiers: (row.approvalTiers ?? null) as ApprovalTier[] | null,
     };
+  }
+
+  /** The draft's terms against its buyer's playbook, as it is now (Ironclad re-checks live). */
+  private async playbook(row: RecordEntity) {
+    return termWarnings(
+      row as Partial<Record<StandardField, string | number | null>>,
+      await this.templates.catalog.termStandards(String(row.organizationId)),
+    );
   }
 
   /** The tiers the draft started with; a draft from before they were kept uses the company's. */

@@ -909,6 +909,94 @@ test("a company's administrator sets its own approval tiers, then goes back to t
   assert.equal((await call("POST", "/contracts", owner, single)).status, 201);
 });
 
+test("a company's playbook flags the terms of its drafts that miss the standard, for the buyer only", async () => {
+  const read = await json(
+    await call("GET", "/templates/term-standards", owner),
+  );
+  assert.equal(read.inherited, true);
+  assert.deepEqual(read.standards[0], {
+    field: "penaltyRatePct",
+    standard: "0.10",
+    fallback: "0.05",
+  });
+  const put = (token, standards, version) =>
+    call("PUT", "/templates/term-standards", token, { standards, version });
+  const standards = [
+    {
+      field: "penaltyRatePct",
+      standard: "0.20",
+      fallback: "0.10",
+      note: "Hỏi pháp chế nếu nhà cung cấp đòi dưới 0,10 %.",
+    },
+    { field: "graceDays", standard: "2", fallback: null },
+  ];
+  assert.equal((await put(owner, standards, 0)).status, 403);
+  // A fallback stricter than the standard never applies; one position per term.
+  const stricter = await put(
+    orgAdmin,
+    [{ field: "graceDays", standard: "5", fallback: "2" }],
+    0,
+  );
+  assert.equal(stricter.status, 422);
+  assert.deepEqual((await stricter.json()).errors, [
+    { field: "standards.0.fallback", code: "TERM_FALLBACK_STRICTER" },
+  ]);
+  const twice = await put(orgAdmin, [standards[0], standards[0]], 0);
+  assert.equal(twice.status, 422);
+  assert.equal((await twice.json()).errors[0].code, "TERM_DUPLICATE");
+  const saved = await put(orgAdmin, standards, 0);
+  assert.equal(saved.status, 200, JSON.stringify(await saved.clone().json()));
+  assert.equal((await json(saved)).inherited, false);
+
+  // A draft: 0.15 %/day sits between the fallback and the standard; 4 grace days miss it outright.
+  const created = await json(
+    await call(
+      "POST",
+      "/contracts",
+      owner,
+      draft({
+        valueVnd: "500000000",
+        approvalPolicy: "SINGLE_BUYER_APPROVAL",
+        penaltyRatePct: "0.15",
+        maxPenaltyPct: "8",
+        graceDays: 6,
+      }),
+    ),
+  );
+  const view = await json(await call("GET", `/contracts/${created.id}`, owner));
+  assert.deepEqual(view.termWarnings, [
+    {
+      field: "penaltyRatePct",
+      verdict: "REVIEW",
+      actual: "0.15",
+      op: "MIN",
+      standard: "0.20",
+      fallback: "0.10",
+      note: "Hỏi pháp chế nếu nhà cung cấp đòi dưới 0,10 %.",
+    },
+    {
+      field: "graceDays",
+      verdict: "UNACCEPTABLE",
+      actual: "6",
+      op: "MAX",
+      standard: "2",
+      fallback: null,
+    },
+  ]);
+  // Back to the platform's playbook.
+  assert.equal(
+    (await call("DELETE", "/templates/term-standards", orgAdmin)).status,
+    200,
+  );
+  const again = await json(
+    await call("GET", `/contracts/${created.id}`, owner),
+  );
+  assert.deepEqual(
+    again.termWarnings.map((w) => w.field),
+    ["graceDays"],
+  );
+});
+
 test("a company's administrator keeps its own types, milestone types and workflows, unseen by others", async () => {
   // Its own contract type, on a rule set of the platform.
   const type = await call("POST", "/templates/contract-types", orgAdmin, {
