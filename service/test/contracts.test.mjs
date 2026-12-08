@@ -275,6 +275,30 @@ test("a versioned contract answers with its version in ETag and X-Resource-Versi
   assert.equal(list.headers.get("x-resource-version"), null);
 });
 
+test("PATCH honours If-Match: the ETag kept must name the version sent (412 otherwise)", async () => {
+  const res = await create();
+  const etag = res.headers.get("etag");
+  const { data } = await res.json();
+  const patch = (headers, version) =>
+    fetch(`${base}/contracts/${data.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${owner}`,
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({ version, title: `Sửa ${version}` }),
+    });
+  const stale = await patch({ "if-match": etag }, 2);
+  assert.equal(stale.status, 412);
+  assert.equal((await stale.json()).code, "IF_MATCH_MISMATCH");
+  const ok = await patch({ "if-match": etag }, 1);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("x-resource-version"), "2");
+  const other = await patch({ "if-match": 'W/"OTHER-ID:2"' }, 2);
+  assert.equal(other.status, 412, "an ETag of another contract never matches");
+});
+
 test("malformed bodies are 400 with the field, unknown fields refused", async () => {
   const res = await create({ valueVnd: "abc", hacked: true });
   assert.equal(res.status, 400);

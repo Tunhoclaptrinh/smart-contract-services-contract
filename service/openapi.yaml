@@ -1172,6 +1172,13 @@ paths:
         Allowed in DRAFT and CHANGES_REQUESTED. `version` must be the version the caller read.
         Every accepted edit raises `version` and voids the confirmations given so far (BR-A08).
         Changing `type`, `startDate` or `endDate` cuts the milestones again from the workflow.
+        An optional `If-Match` (the `ETag` a previous response gave) must name the same contract
+        and the `version` sent, else 412 IF_MATCH_MISMATCH before anything is written.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string, example: 'W/"B010-2026-0001:3"' }
       requestBody:
         required: true
         content:
@@ -1182,6 +1189,11 @@ paths:
                 - required: [version]
       responses:
         "200": { $ref: "#/components/responses/Contract" }
+        "412":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "IF_MATCH_MISMATCH (the ETag names another contract or another version than the body)",
+          }
         "400": { $ref: "#/components/responses/Invalid" }
         "404": { $ref: "#/components/responses/Problem" }
         "409":

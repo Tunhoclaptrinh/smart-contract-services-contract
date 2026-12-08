@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
+  PreconditionFailedException,
   Param,
   Patch,
   Post,
@@ -12,7 +14,10 @@ import {
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
-import { ResourceVersionInterceptor } from "./resource-version.interceptor";
+import {
+  ifMatchVersion,
+  ResourceVersionInterceptor,
+} from "./resource-version.interceptor";
 import {
   CommentDto,
   CreateContractDto,
@@ -57,7 +62,12 @@ export class ContractsController {
     @CurrentUser() actor: Actor,
     @Param("id") id: string,
     @Body() body: UpdateContractDto,
+    @Headers("if-match") ifMatch?: string,
   ) {
+    // The ETag a client kept (ResourceVersionInterceptor) must name the version it sends: a client
+    // holding an older copy than its body claims is refused before anything is written.
+    if (ifMatch !== undefined && ifMatchVersion(ifMatch, id) !== body.version)
+      throw new PreconditionFailedException("IF_MATCH_MISMATCH");
     return this.contracts.update(actor, id, body);
   }
 

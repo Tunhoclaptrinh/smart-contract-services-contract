@@ -38,3 +38,15 @@ export class ResourceVersionInterceptor implements NestInterceptor {
     );
   }
 }
+
+/**
+ * The version an `If-Match` header names, as this interceptor writes it (`W/"<id>:<version>"`) or
+ * bare (`"3"`, `3`); undefined when the header names another record or no version.
+ */
+export function ifMatchVersion(header: string, id: string): number | undefined {
+  const match = /^(?:W\/)?"?(?:(.+):)?(\d+)"?$/.exec(header.trim());
+  if (!match) return undefined;
+  const [, named, version] = match;
+  if (named !== undefined && named !== id) return undefined;
+  return Number(version);
+}
