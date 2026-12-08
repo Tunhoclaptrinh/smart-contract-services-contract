@@ -10,7 +10,10 @@ info:
     (`packages/contracts/schemas/money-vnd.v1.json`, e.g. "1000000000"), never a float or
     millions. Every success body is wrapped as `{ success: true, data, requestId }`; every error is RFC 9457 `application/problem+json` with a
     business `code`. A contract the caller is not a member of, or a supplier's view of a contract
-    not yet sent for review, answers 404 so its existence is not revealed (BR-A01).
+    not yet sent for review, answers 404 so its existence is not revealed (BR-A01). A `/contracts`
+    response that returns one contract also carries its version in `ETag: W/"<id>:<version>"` and
+    `X-Resource-Version`; send that version back on PATCH and transitions (409 VERSION_CONFLICT
+    when it is old).
 servers:
   - url: http://127.0.0.1:3000/api/v1
     description: through the gateway

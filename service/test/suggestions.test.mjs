@@ -331,10 +331,21 @@ test("reads with OpenAI gpt-4.1 when the service has an OpenAI key, under a stri
   assert.equal(sent.messages[0].role, "system");
 });
 
-test("answers 502 MILESTONE_READER_FAILED when OpenAI refuses", async () => {
+test("answers 502 MILESTONE_READER_FAILED when OpenAI refuses, in the shared problem format", async () => {
   reply = message({ milestones: [] }, "refusal");
   const res = await suggest(withOpenAI, { type: "GOODS_SUPPLY", pages: PAGES });
   assert.equal(res.status, 502);
+  // ReaderFailureFilter turns the model's failure into the chassis' problem+json.
+  assert.match(res.headers.get("content-type"), /application\/problem\+json/);
+  const body = await res.json();
+  assert.equal(body.code, "MILESTONE_READER_FAILED");
+  assert.equal(body.status, 502);
+});
+
+test("our own 4xx pass through the reader's filter unchanged", async () => {
+  const res = await suggest(withOpenAI, { type: "NOT_A_TYPE", pages: PAGES });
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).errors[0].code, "INVALID_OPTION");
 });
 
 test("answers 503 MILESTONE_READER_UNAVAILABLE when the service has no Claude credentials", async () => {

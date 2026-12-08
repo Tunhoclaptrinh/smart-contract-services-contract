@@ -8,9 +8,11 @@ import {
   Post,
   Put,
   Query,
+  UseInterceptors,
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { ContractsService } from "./contracts.service";
+import { ResourceVersionInterceptor } from "./resource-version.interceptor";
 import {
   CommentDto,
   CreateContractDto,
@@ -27,6 +29,7 @@ import {
  * LEGAL_REVIEWER) create and edit, `contracts:digitize` corrects the milestones; reading needs `contracts:read` and membership (BR-A01).
  */
 @Controller("contracts")
+@UseInterceptors(ResourceVersionInterceptor)
 export class ContractsController {
   constructor(private readonly contracts: ContractsService) {}
 

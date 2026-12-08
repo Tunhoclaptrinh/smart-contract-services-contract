@@ -260,6 +260,21 @@ test("only buyer drafters create: a supplier gets 403", async () => {
   assert.equal((await res.json()).code, "PERMISSION_DENIED");
 });
 
+test("a versioned contract answers with its version in ETag and X-Resource-Version", async () => {
+  const res = await create();
+  const { data } = await res.clone().json();
+  assert.equal(res.headers.get("x-resource-version"), "1");
+  assert.equal(res.headers.get("etag"), `W/"${data.id}:1"`);
+  const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    title: "Đổi tên để tăng version",
+  });
+  assert.equal(edited.headers.get("x-resource-version"), "2");
+  // A list names many records: no version header.
+  const list = await call("GET", "/contracts?limit=1", owner);
+  assert.equal(list.headers.get("x-resource-version"), null);
+});
+
 test("malformed bodies are 400 with the field, unknown fields refused", async () => {
   const res = await create({ valueVnd: "abc", hacked: true });
   assert.equal(res.status, 400);

@@ -2,53 +2,29 @@ import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import {
   BaseController,
-  BaseService,
   bootstrapService,
   createBus,
   HealthController,
   JwtAuthGuard,
   PermissionsController,
-  Repository,
   RolesGuard,
 } from "@sc/nest-common";
-import { InternalSigningController } from "./contracts/internal-signing.controller";
-import { SigningKeyGuard } from "./contracts/signing-key.guard";
-import { ContractsController } from "./contracts/contracts.controller";
-import { SamplesController } from "./contracts/samples.controller";
-import { SuggestionsController } from "./contracts/suggestions.controller";
+import { ContractsModule } from "./contracts/contracts.module";
 import { ContractsService } from "./contracts/contracts.service";
 import { SupplierLinkService } from "./contracts/supplier-link";
-import { CatalogController } from "./templates/catalog.controller";
-import { CatalogService } from "./templates/catalog";
-import { TemplatesController } from "./templates/templates.controller";
+import { StorageModule } from "./storage.module";
+import { TemplatesModule } from "./templates/templates.module";
 import { TemplatesService } from "./templates/templates.service";
 
 /**
  * Contract service: templates, drafting and review of contracts (TV2). The chassis
- * (@sc/nest-common) gives it storage, CRUD, errors and startup.
+ * (@sc/nest-common) gives it storage, CRUD, errors and startup; the service is two feature
+ * modules (catalogue, contracts) on a shared storage module.
  */
 @Module({
-  controllers: [
-    HealthController,
-    BaseController,
-    PermissionsController,
-    TemplatesController,
-    CatalogController,
-    // Before ContractsController, so /contracts/samples and /contracts/milestone-suggestions are
-    // never read as a contract id.
-    SamplesController,
-    SuggestionsController,
-    ContractsController,
-    InternalSigningController,
-  ],
+  imports: [StorageModule, TemplatesModule, ContractsModule],
+  controllers: [HealthController, BaseController, PermissionsController],
   providers: [
-    Repository,
-    BaseService,
-    TemplatesService,
-    CatalogService,
-    ContractsService,
-    SupplierLinkService,
-    SigningKeyGuard,
     // Order matters: the token sets req.user, then roles and permissions are checked.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
