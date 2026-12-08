@@ -16,6 +16,7 @@ import {
   PLATFORM_ORG,
   TERM_STANDARD_ROWS,
   contractTypeSeeds,
+  PREVIOUS_TYPE_DESCRIPTIONS,
   TYPE_DESCRIPTIONS,
   workflowSeeds,
 } from "./seed";
@@ -41,7 +42,12 @@ import { EVENT_SIDE, type Party } from "../contracts/members";
 import { CODES, unprocessable } from "../contracts/errors";
 import { toCents } from "../contracts/schedule";
 import { CUSTOM_MILESTONE } from "../contracts/milestones";
-import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
+import {
+  CUSTOM_MILESTONE_DESCRIPTION,
+  MILESTONE_DESCRIPTIONS,
+  PREVIOUS_MILESTONE_DESCRIPTIONS,
+  refreshedDescription,
+} from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { DEFAULT_APPROVAL_TIERS, type ApprovalTier } from "../contracts/legal";
 import {
@@ -270,14 +276,18 @@ export class CatalogService {
       if (!items.length)
         for (const type of contractTypeSeeds())
           items.push({ ...type, ...stamp });
-      // Seed types written before they had a description get it; one an administrator gave stays.
-      for (const item of items)
-        if (
-          item.origin === "SEED" &&
-          !item.description &&
-          TYPE_DESCRIPTIONS[String(item.id)]
-        )
-          item.description = TYPE_DESCRIPTIONS[String(item.id)];
+      // Seed types with no description, or one an earlier seed wrote, get the current text; one an
+      // administrator wrote stays.
+      for (const item of items) {
+        if (item.origin !== "SEED") continue;
+        const code = String(item.id);
+        const text = refreshedDescription(
+          item.description,
+          TYPE_DESCRIPTIONS[code],
+          PREVIOUS_TYPE_DESCRIPTIONS[code],
+        );
+        if (text !== undefined) item.description = text;
+      }
     });
     await this.repo.mutate(MILESTONE_TEMPLATES, (items) => {
       for (const seed of workflowSeeds()) {
@@ -351,14 +361,18 @@ export class CatalogService {
         for (const stage of milestoneDefaultsOf(String(ruleSetId), workflows)) {
           const id = `${ruleSetId}:${stage.type}`;
           const found = items.find((item) => item.id === id);
-          // A seeded type nobody has edited yet gets the description it was seeded without.
+          // A seeded type with no description, or one an earlier seed wrote, gets the current
+          // text; one an administrator wrote stays.
           if (found) {
-            if (
-              found.origin === "SEED" &&
-              found.version === 1 &&
-              !found.description
-            )
-              found.description = MILESTONE_DESCRIPTIONS[stage.type] ?? "";
+            const text =
+              found.origin === "SEED"
+                ? refreshedDescription(
+                    found.description,
+                    MILESTONE_DESCRIPTIONS[stage.type],
+                    PREVIOUS_MILESTONE_DESCRIPTIONS[stage.type],
+                  )
+                : undefined;
+            if (text !== undefined) found.description = text;
             continue;
           }
           items.push({
@@ -389,15 +403,26 @@ export class CatalogService {
     const now = new Date().toISOString();
     await this.repo.mutate(MILESTONE_TYPE_ROWS, (items) => {
       const id = `${ruleSetId}:${CUSTOM_MILESTONE}`;
-      if (items.some((item) => item.id === id)) return;
+      const found = items.find((item) => item.id === id);
+      if (found) {
+        const text =
+          found.origin === "SEED"
+            ? refreshedDescription(
+                found.description,
+                CUSTOM_MILESTONE_DESCRIPTION,
+                PREVIOUS_MILESTONE_DESCRIPTIONS[CUSTOM_MILESTONE],
+              )
+            : undefined;
+        if (text !== undefined) found.description = text;
+        return;
+      }
       items.push({
         id,
         ...(stamp ?? { version: 1, createdAt: now, updatedAt: now }),
         type: CUSTOM_MILESTONE,
         ruleSetId,
         name: "Mốc khác",
-        description:
-          "Mốc người soạn tự đặt tên; luôn do người bên mua duyệt trước khi chi.",
+        description: CUSTOM_MILESTONE_DESCRIPTION,
         eventTypes: ["ACCEPTANCE"],
         latePenalty: false,
         offsetDays: 3650,

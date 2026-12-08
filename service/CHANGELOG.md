@@ -11,6 +11,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): clearer seeded descriptions for the contract reader** — mô tả 4 loại hợp đồng và 13 loại mốc Data Pack viết lại cho mô hình đọc hợp đồng: mỗi mô tả nói khi nào dùng, cụm từ hợp đồng hay ghi, và ranh giới với loại bên cạnh ("Không dùng khi…", giao hàng khác nghiệm thu, giữa kỳ khác cuối). "Mốc khác" nói điều kiện nào thì dùng. Khi service khởi động, dòng mẫu còn mô tả cũ do seed viết thì đổi sang mô tả mới; mô tả quản trị đã tự viết giữ nguyên. Test trong `service/test/descriptions.test.mjs`
+
 - **feat(contract): terms beyond the playbook need a legal reviewer before signature** — `POST /contracts/{id}/deviation-review` (LEGAL_REVIEWER hoặc ADMIN_AUDITOR của bên mua, là thành viên, không phải người soạn) với `decision` APPROVE hoặc REJECT; REJECT bắt buộc `note` (422 `REASON_REQUIRED`). Còn điều khoản `UNACCEPTABLE` chưa được duyệt thì `SEND_TO_SIGN` 422 `DEVIATION_APPROVAL_REQUIRED`; sửa điều khoản thì duyệt lại. `GET /contracts/{id}` cho bên mua thêm `deviationRequired`, `deviationReview` (quyết định mới nhất), `deviationReviews` (mọi quyết định), `approvalTiers`. 403 `DEVIATION_SELF_APPROVAL`, 409 `NO_DEVIATION`. Test trong `service/test/contracts.test.mjs`
 
 - **feat(contract): one playbook per contract type** — `/templates/term-standards` (GET, PUT, DELETE, history) nhận `?type=<loại HĐ>`: bộ chuẩn riêng của loại, thiếu thì theo bộ chung của công ty, rồi của nền tảng; bản nháp so với bộ của loại mình; GET trả `customTypes`; 422 `INVALID_OPTION` cho loại công ty không dùng. Điều khoản chuẩn có `note` (hướng dẫn cho người soạn). Test trong `service/test/catalog.test.mjs`
