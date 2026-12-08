@@ -10,6 +10,8 @@ import {
   Repository,
   RolesGuard,
 } from "@sc/nest-common";
+import { InternalSigningController } from "./contracts/internal-signing.controller";
+import { SigningKeyGuard } from "./contracts/signing-key.guard";
 import { ContractsController } from "./contracts/contracts.controller";
 import { SamplesController } from "./contracts/samples.controller";
 import { SuggestionsController } from "./contracts/suggestions.controller";
@@ -35,6 +37,7 @@ import { TemplatesService } from "./templates/templates.service";
     SamplesController,
     SuggestionsController,
     ContractsController,
+    InternalSigningController,
   ],
   providers: [
     Repository,
@@ -42,6 +45,7 @@ import { TemplatesService } from "./templates/templates.service";
     TemplatesService,
     CatalogService,
     ContractsService,
+    SigningKeyGuard,
     // Order matters: the token sets req.user, then roles and permissions are checked.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

@@ -24,6 +24,7 @@ before(async () => {
       DATA_DIR: dataDir,
       API_PORT: String(port),
       NODE_ENV: "development",
+      SIGNING_CONTRACT_KEY: "test-signing-contract-key-00000000001",
     },
     stdio: "ignore",
   });
@@ -1236,7 +1237,7 @@ test("SUBMIT_REVIEW writes contract.review_requested to the outbox", async () =>
         "contract.review_requested",
         "contract",
         "B010",
-        { contractId: data.id, partyId: "S015" },
+        { contractId: data.id, partyId: "S015", recipientIds: ["u-supplier"] },
       ],
     ],
   );
@@ -1267,7 +1268,12 @@ test("the last CONFIRM writes contract.agreed once; UNLOCK writes nothing", asyn
     events.map((e) => e.type),
     ["contract.review_requested", "contract.agreed"],
   );
-  assert.deepEqual(events[1].data, { contractId: data.id });
+  assert.deepEqual(events[1].data, {
+    contractId: data.id,
+    recipientIds: team()
+      .filter((m) => m.userId !== "u-supplier")
+      .map((m) => m.userId),
+  });
   assert.equal(events[1].actor.id, "u-supplier");
 });
 
@@ -1568,7 +1574,17 @@ test("SEND_TO_SIGN: a ready draft is agreed at once, the supplier sees it, contr
   );
   assert.deepEqual(
     outboxOf(data.id).map((e) => [e.type, e.data]),
-    [["contract.agreed", { contractId: data.id }]],
+    [
+      [
+        "contract.agreed",
+        {
+          contractId: data.id,
+          recipientIds: team()
+            .filter((m) => m.userId !== "u-owner")
+            .map((m) => m.userId),
+        },
+      ],
+    ],
   );
   const lock = await move(data.id, owner, "LOCK", 2);
   assert.equal(lock.status, 200, "signing may open a session");
@@ -1774,4 +1790,116 @@ test("a drafter cannot approve their own deviations; a draft with none has nothi
   );
   assert.equal(none.status, 409);
   assert.equal((await none.json()).code, "NO_DEVIATION");
+});
+
+const internal = (
+  id,
+  body,
+  key = "test-signing-contract-key-00000000001",
+  idempotency = "test-saga:ACTIVATE",
+) =>
+  fetch(
+    `${base}/internal/signing/contracts/${id}${body ? "/transitions" : ""}`,
+    {
+      method: body ? "POST" : "GET",
+      headers: {
+        "x-signing-key": key,
+        "content-type": "application/json",
+        ...(idempotency ? { "Idempotency-Key": idempotency } : {}),
+      },
+      body: body && JSON.stringify(body),
+    },
+  );
+
+test("internal signing: guarded minimal read, restricted actions, version, replay and audit", async () => {
+  const data = await readyDraft();
+  for (const key of ["", "short", "wrong-signing-contract-key-000000000000"])
+    assert.equal((await internal(data.id, undefined, key)).status, 401);
+  const read = await internal(data.id);
+  assert.equal(read.status, 200);
+  assert.deepEqual((await read.json()).data, {
+    id: data.id,
+    state: "DRAFT",
+    version: 2,
+  });
+  assert.equal((await internal("missing-contract")).status, 404);
+  const forbidden = await internal(data.id, { action: "LOCK", version: 2 });
+  assert.equal(forbidden.status, 403);
+  assert.equal((await forbidden.json()).code, "SIGNING_ACTION_FORBIDDEN");
+  assert.equal(
+    (await internal(data.id, { action: "UNKNOWN", version: 2 })).status,
+    403,
+  );
+  assert.equal(
+    (await internal(data.id, { action: "ACTIVATE", version: 2 })).status,
+    409,
+  );
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  await move(data.id, owner, "LOCK", 2);
+  const stale = await internal(data.id, { action: "ACTIVATE", version: 1 });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "VERSION_CONFLICT");
+  assert.equal(
+    (await internal(data.id, { action: "ACTIVATE", version: 2 }, undefined, ""))
+      .status,
+    400,
+  );
+  const response = await internal(data.id, { action: "ACTIVATE", version: 2 });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).data, {
+    id: data.id,
+    state: "ACTIVE",
+    version: 2,
+  });
+  const replay = await internal(data.id, { action: "ACTIVATE", version: 2 });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get("Idempotent-Replayed"), "true");
+  assert.equal(
+    (await internal(data.id, { action: "UNLOCK", version: 2 })).status,
+    422,
+  );
+  assert.equal(
+    (
+      await internal(
+        data.id,
+        { action: "UNLOCK", version: 2 },
+        undefined,
+        "test-saga:UNLOCK",
+      )
+    ).status,
+    409,
+  );
+  const audit = JSON.parse(
+    readFileSync(join(dataDir, "records.json"), "utf8"),
+  ).audit;
+  assert.equal(
+    audit.filter((x) => x.recordId === data.id && x.action === "ACTIVATE")
+      .length,
+    1,
+  );
+  assert.equal(
+    audit.find((x) => x.recordId === data.id && x.action === "ACTIVATE")
+      .actorId,
+    "service:signing",
+  );
+});
+
+test("internal UNLOCK uses the same compensation without publishing another agreement", async () => {
+  const data = await readyDraft();
+  await move(data.id, owner, "SUBMIT_REVIEW", 2);
+  await move(data.id, owner, "CONFIRM", 2);
+  await move(data.id, supplier, "CONFIRM", 2);
+  await move(data.id, owner, "LOCK", 2);
+  const count = outboxOf(data.id).length;
+  const response = await internal(
+    data.id,
+    { action: "UNLOCK", version: 2 },
+    undefined,
+    "compensate:UNLOCK",
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.state, "AGREED");
+  assert.equal(outboxOf(data.id).length, count);
 });

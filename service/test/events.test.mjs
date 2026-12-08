@@ -15,6 +15,12 @@ const row = (state) => ({
   state,
   organizationId: "B010",
   supplierId: "S015",
+  members: [
+    { userId: "u-owner", party: "BUYER" },
+    { userId: "u-buyer", party: "BUYER" },
+    { userId: "u-supplier", party: "SUPPLIER" },
+    { userId: "u-supplier", party: "SUPPLIER" },
+  ],
 });
 
 test("SUBMIT_REVIEW asks the supplier to review", () => {
@@ -31,6 +37,7 @@ test("SUBMIT_REVIEW asks the supplier to review", () => {
   assert.deepEqual(event.data, {
     contractId: "B010-2026-0001",
     partyId: "S015",
+    recipientIds: ["u-supplier"],
   });
   assert.equal(event.actor.id, "u-owner");
 });
@@ -46,7 +53,10 @@ test("a resubmit after changes asks again", () => {
 test("the last CONFIRM publishes contract.agreed", () => {
   const [event] = transitionEvents(row("AGREED"), "IN_REVIEW", owner);
   assert.equal(event.type, "contract.agreed");
-  assert.deepEqual(event.data, { contractId: "B010-2026-0001" });
+  assert.deepEqual(event.data, {
+    contractId: "B010-2026-0001",
+    recipientIds: ["u-buyer", "u-supplier"],
+  });
 });
 
 test("other steps publish nothing", () => {
@@ -64,4 +74,22 @@ test("other steps publish nothing", () => {
       [],
       `${from}→${to}`,
     );
+});
+
+test("legacy membership is empty and agreement excludes the supplier actor", () => {
+  assert.deepEqual(
+    transitionEvents(
+      { ...row("AGREED"), members: undefined },
+      "IN_REVIEW",
+      owner,
+    )[0].data.recipientIds,
+    [],
+  );
+  assert.deepEqual(
+    transitionEvents(row("AGREED"), "IN_REVIEW", {
+      ...owner,
+      id: "u-supplier",
+    })[0].data.recipientIds,
+    ["u-owner", "u-buyer"],
+  );
 });

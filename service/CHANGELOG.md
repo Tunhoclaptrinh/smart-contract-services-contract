@@ -1,5 +1,11 @@
 # Changelog — contract
 
+## 2026-12-08
+
+- Add guarded internal signing state reads and idempotent ACTIVATE/UNLOCK transitions with service audit attribution.
+- Deliver review and agreement notifications to deduplicated stored contract members.
+
+
 Thay đổi của service này; mới nhất ở trên. `CHANGELOG.md` ở gốc repo là của phần nền (kéo từ repo
 cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
