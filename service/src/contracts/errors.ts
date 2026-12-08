@@ -20,6 +20,8 @@ export const CODES = {
   SIGNERS_BOTH_SIDES: "SIGNERS_BOTH_SIDES",
   INVALID_SIGNER: "INVALID_SIGNER",
   INVALID_SUPPLIER: "INVALID_SUPPLIER",
+  /** Sent to the supplier while it has no account yet (`pendingSupplier`, no `supplierId`). */
+  SUPPLIER_NOT_REGISTERED: "SUPPLIER_NOT_REGISTERED",
   WORKFLOW_UNAVAILABLE: "WORKFLOW_UNAVAILABLE",
   /** BR-A02: the action is not open from the contract's state. */
   INVALID_TRANSITION: "INVALID_TRANSITION",
@@ -57,7 +59,10 @@ export function unprocessable(problems: Record<string, string>) {
   const errors: FieldIssue[] = Object.entries(problems).map(
     ([field, code]) => ({ field, code }),
   );
+  // The legal cap first; then a supplier with no account, which no edit of the draft fixes.
   const first =
-    errors.find((issue) => issue.code === CODES.PENALTY_CAP) ?? errors[0];
+    errors.find((issue) => issue.code === CODES.PENALTY_CAP) ??
+    errors.find((issue) => issue.code === CODES.SUPPLIER_NOT_REGISTERED) ??
+    errors[0];
   return new UnprocessableEntityException({ message: first.code, errors });
 }

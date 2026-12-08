@@ -12,6 +12,7 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- **feat(contract): draft with a supplier that has no account yet** — `POST`/`PATCH /contracts` nhận `pendingSupplier` (`name`, `taxCode` 10 số hoặc 10-3) thay cho `supplierId`; `Contract`, `ContractSummary` trả `pendingSupplier`, `supplierId` có thể null. Chưa gắn công ty thì `SUBMIT_REVIEW`, `SEND_TO_SIGN` 422 `SUPPLIER_NOT_REGISTERED`; thiếu cả hai thì 422 `REQUIRED` ở `supplierId`. Nghe `organization.registered` của identity để gắn nháp cùng mã số thuế (`contracts/supplier-link.ts`, kiểm toán `LINK_SUPPLIER`). Test trong `service/test/supplier-link.test.mjs`, `service/test/contracts.test.mjs`
 - **feat(contract): read contracts with gpt-4.1 by default** — với `OPENAI_API_KEY`, mô hình mặc định đổi từ `gpt-4o-mini` sang `gpt-4.1` (vẫn đổi được bằng `MILESTONE_READER_MODEL`). Thử một hợp đồng thiết kế, thi công: đúng loại, giá trị "tạm tính" bị đánh dấu chưa chắc, 4 mốc đúng loại và tỷ lệ, khoảng 7 giây
 
 - **feat(contract): flag the terms the contract reader had to guess** — mô hình đọc hợp đồng tự chấm độ chắc (high, medium, low) cho từng nhóm điều khoản (loại, giá trị, thời hạn, bên bán, phạt chậm giao, thanh toán), như đã làm với từng mốc; câu chữ rào đón ("tạm tính", "dự kiến", "khoảng") là low. `POST /contracts/milestone-suggestions` trả `terms.unsure`: các nhóm đã đọc được mà low. Test trong `service/test/suggestions.test.mjs`
