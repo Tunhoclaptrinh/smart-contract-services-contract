@@ -34,6 +34,7 @@ import {
 import { EVENT_SIDE, type Party } from "../contracts/members";
 import { CODES, unprocessable } from "../contracts/errors";
 import { toCents } from "../contracts/schedule";
+import { CUSTOM_MILESTONE } from "../contracts/milestones";
 import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 
@@ -225,6 +226,9 @@ export class CatalogService {
         });
       }
     });
+    // Every rule set offers a "Mốc khác" the drafter names (approved by a person, never by rules).
+    for (const type of await this.repo.list(CONTRACT_TYPE_ROWS))
+      await this.ensureCustomType(String(type.ruleSetId), stamp);
     // The milestone types each rule set's Data Pack workflows use, missing ones by id.
     const workflows = await this.repo.list(MILESTONE_TEMPLATES);
     const names = milestoneTypeNames("vi");
@@ -262,6 +266,35 @@ export class CatalogService {
             origin: "SEED",
           });
         }
+    });
+  }
+
+  /**
+   * The "Mốc khác" of a rule set (`CUSTOM_MILESTONE`), added once: the drafter names it, its
+   * approval is never waived, and it orders last.
+   */
+  private async ensureCustomType(
+    ruleSetId: string,
+    stamp?: { version: number; createdAt: string; updatedAt: string },
+  ) {
+    const now = new Date().toISOString();
+    await this.repo.mutate(MILESTONE_TYPE_ROWS, (items) => {
+      const id = `${ruleSetId}:${CUSTOM_MILESTONE}`;
+      if (items.some((item) => item.id === id)) return;
+      items.push({
+        id,
+        ...(stamp ?? { version: 1, createdAt: now, updatedAt: now }),
+        type: CUSTOM_MILESTONE,
+        ruleSetId,
+        name: "Mốc khác",
+        description:
+          "Mốc người soạn tự đặt tên; luôn do người bên mua duyệt trước khi chi.",
+        eventTypes: ["ACCEPTANCE"],
+        latePenalty: false,
+        offsetDays: 3650,
+        active: true,
+        origin: "SEED",
+      });
     });
   }
 
@@ -635,6 +668,7 @@ export class CatalogService {
     } else if (kind === "milestone-types") {
       const ofSet = (r: RecordEntity) => r.ruleSetId === row.ruleSetId;
       used =
+        row.type === CUSTOM_MILESTONE ||
         workflows.some(
           (w) => ofSet(w) && stages(w).some((s) => s.type === row.type),
         ) ||
@@ -753,6 +787,7 @@ export class CatalogService {
       },
       adminEntry("CREATE", CONTRACT_TYPE_ROWS, String(row.id), actor),
     );
+    await this.ensureCustomType(input.ruleSetId);
     return typeView(row, []);
   }
 

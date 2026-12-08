@@ -414,7 +414,7 @@ paths:
       tags: [templates]
       summary: Delete a catalogue milestone made by mistake (system administrator)
       description: >
-        `milestone-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: no milestone template stage nor draft milestone of its rule set has its type.
+        `milestone-templates:delete`. Only a row made here (`origin: APP`) that nothing uses: no milestone template stage nor draft milestone of its rule set has its type; never OTHER.
         Otherwise retire it (`active: false`). The sealed audit log keeps the deleted fields.
       responses:
         "204": { description: Deleted }
@@ -860,9 +860,13 @@ paths:
       summary: Replace the milestone terms of a draft
       description: >
         Edits the milestones cut from the workflow: share, due date, required documents, late
-        penalty and approval. The number and type of milestones follow the workflow (every
-        sequence once, none added or removed). Amounts are recomputed from `paymentPercent`.
-        Raises `version` and voids confirmations (BR-A08).
+        penalty and approval. The list sent becomes the milestones, renumbered 1..n in the order
+        sent (1–8): a kept milestone names its `sequence` (each once), one left out is removed
+        (listed in `removedMilestones` when it came from the workflow), and one with `type` is
+        added, of an active milestone type of the contract's rule set (422
+        `MILESTONE_TYPE_NOT_IN_RULE_SET`), named and filled from it (`source: ADDED`). Member
+        duties follow their milestone's new number; those of a removed one go. Amounts are
+        recomputed from `paymentPercent`. Raises `version` and voids confirmations (BR-A08).
       requestBody:
         required: true
         content:
@@ -1694,9 +1698,27 @@ components:
               }
     MilestoneInput:
       type: object
-      required: [sequence, paymentPercent, dueDate]
+      required: [paymentPercent, dueDate]
       properties:
-        sequence: { type: integer, minimum: 1, maximum: 8 }
+        sequence:
+          {
+            type: integer,
+            minimum: 1,
+            maximum: 8,
+            description: "the milestone kept; required unless `type` is sent",
+          }
+        type:
+          {
+            type: string,
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$",
+            description: "a new milestone of this milestone type of the rule set",
+          }
+        name:
+          {
+            type: string,
+            maxLength: 120,
+            description: 'the name of a milestone of type OTHER ("Mốc khác"), required for a new one; 422 INVALID_OPTION on other types. A milestone of type OTHER is always approved by a person (422 APPROVAL_REQUIRED for approval NONE; the contract owner under AUTO_IF_ALL_CONDITIONS)',
+          }
         paymentPercent:
           allOf:
             - $ref: "#/components/schemas/Percent"
@@ -1713,6 +1735,12 @@ components:
           items: { $ref: "#/components/schemas/EventType" }
         latePenalty: { type: boolean }
         approval: { enum: [CONTRACT, NONE] }
+        evidenceNote:
+          {
+            type: string,
+            maxLength: 500,
+            description: "what the documents must show, in the drafter's words; read by the approver; left out keeps it, empty clears it. Not in the contract package (SCW_CONTRACT_PACKAGE_V1)",
+          }
     Milestone:
       allOf:
         - $ref: "#/components/schemas/MilestoneInput"
@@ -1723,8 +1751,8 @@ components:
             plannedVnd: { $ref: "#/components/schemas/Vnd" }
             source:
               {
-                enum: [WORKFLOW, EDITED],
-                description: "cut from the workflow or edited by hand",
+                enum: [WORKFLOW, EDITED, ADDED],
+                description: "cut from the workflow, edited by hand, or added by the drafter (not in the workflow)",
               }
     MilestoneDuty:
       type: object
@@ -1932,6 +1960,14 @@ components:
                     example: "CONTRACT_OWNER;SUPPLIER",
                   }
             workflowTemplate: { $ref: "#/components/schemas/WorkflowTemplate" }
+            removedMilestones:
+              type: array
+              description: Milestones of the workflow the drafter removed; emptied when the milestones are cut again
+              items:
+                type: object
+                properties:
+                  type: { type: string }
+                  name: { type: string }
             reviewerId: { type: string }
             approvalPolicy: { $ref: "#/components/schemas/ApprovalPolicy" }
             legalProfile:

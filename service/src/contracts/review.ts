@@ -12,7 +12,7 @@ import {
   type SideOf,
 } from "./members";
 import { milestoneProblems, type Milestone } from "./milestones";
-import { APPROVAL_ROLES } from "./package";
+import { approvalRolesOf } from "./package";
 
 const MAX_SIGNERS = 4;
 
@@ -87,9 +87,11 @@ export function reviewProblems(
   }
   // Execution waits on each role of the policy to approve a milestone (`approvalRoles` of the
   // package); a role nobody on the buyer's side holds would leave the milestones stuck.
-  const needed = milestones.some((m) => m.approval !== "NONE")
-    ? (APPROVAL_ROLES[draft.approvalPolicy ?? ""] ?? [])
-    : [];
+  const needed = [
+    ...new Set(
+      milestones.flatMap((m) => approvalRolesOf(m, draft.approvalPolicy ?? "")),
+    ),
+  ];
   const missing = needed.filter(
     (role) =>
       !members.some((row) => row.party === "BUYER" && row.role === role),

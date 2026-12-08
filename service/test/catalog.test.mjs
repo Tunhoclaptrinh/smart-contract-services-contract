@@ -123,7 +123,8 @@ test("the four Data Pack types are seeded with their rule set and default workfl
   );
   assert.deepEqual(
     ruleSets.find((r) => r.ruleSetId === "R_GOODS_STD").milestoneTypes,
-    ["ACCEPTANCE", "DELIVERY", "SIGNING", "WARRANTY"],
+    // "Mốc khác" (OTHER) comes with every rule set.
+    ["ACCEPTANCE", "DELIVERY", "OTHER", "SIGNING", "WARRANTY"],
   );
   // What a ticked milestone starts with, in contract order, from the Data Pack workflow.
   const goodsDefaults = ruleSets.find(
@@ -131,7 +132,7 @@ test("the four Data Pack types are seeded with their rule set and default workfl
   ).milestones;
   assert.deepEqual(
     goodsDefaults.map((m) => m.type),
-    ["SIGNING", "DELIVERY", "ACCEPTANCE", "WARRANTY"],
+    ["SIGNING", "DELIVERY", "ACCEPTANCE", "WARRANTY", "OTHER"],
   );
   const delivery = goodsDefaults.find((m) => m.type === "DELIVERY");
   assert.ok(delivery.eventTypes.includes("DELIVERY"));
@@ -337,6 +338,7 @@ test("an administrator adds a milestone type to a rule set, and a workflow may t
       ["DELIVERY", "Giao hàng"],
       ["ACCEPTANCE", "Nghiệm thu"],
       ["WARRANTY", "Bảo hành"],
+      ["OTHER", "Mốc khác"],
     ],
   );
 

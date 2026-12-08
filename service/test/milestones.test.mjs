@@ -5,6 +5,7 @@ import {
   applyMilestoneEdits,
   milestoneProblems,
 } from "../dist/contracts/milestones.js";
+import { approvalRolesOf } from "../dist/contracts/package.js";
 
 const period = { startDate: "2026-01-01", endDate: "2026-12-31" };
 const milestone = (sequence, paymentPercent, plannedVnd, dueDate) => ({
@@ -76,23 +77,25 @@ test("BR-A04: due dates outside the period or decreasing are refused", () => {
       "milestones.1.dueDate": "MILESTONE_DATES_INVALID",
     },
   );
-  // Sent out of order: the check follows the sequence, so the error names the later milestone.
+  // The order sent is the new numbering: dates follow it, so a later one may not come first.
   assert.deepEqual(
     milestoneProblems(
       current,
-      [edit(2, "70", "2026-02-01"), edit(1, "30", "2026-05-01")],
+      [edit(2, "70", "2026-05-01"), edit(1, "30", "2026-02-01")],
       period,
     ),
-    { "milestones.0.dueDate": "MILESTONE_DATES_INVALID" },
+    { "milestones.1.dueDate": "MILESTONE_DATES_INVALID" },
   );
 });
 
-test("the workflow's sequences must be sent exactly once", () => {
+test("a kept milestone is sent at most once and must exist; at least one stays", () => {
   const invalid = { milestones: "MILESTONE_EDIT_INVALID" };
+  // Leaving one out removes it.
   assert.deepEqual(
     milestoneProblems(current, [edit(1, "100", "2026-02-01")], period),
-    invalid,
+    {},
   );
+  assert.deepEqual(milestoneProblems(current, [], period), invalid);
   assert.deepEqual(
     milestoneProblems(
       current,
@@ -116,7 +119,7 @@ test("amounts are recomputed and always total the value", () => {
     current,
     [edit(1, "33.33", "2026-02-01"), edit(2, "66.67", "2026-09-01")],
     "1000010000",
-  );
+  ).milestones;
   assert.deepEqual(
     result.map((row) => [row.paymentPercent, row.plannedVnd]),
     [
@@ -135,9 +138,83 @@ test("an unchanged milestone keeps its source and fields left out are kept", () 
       { ...edit(2, "70", "2026-09-01"), latePenalty: false },
     ],
     "1000000000",
-  );
+  ).milestones;
   assert.equal(result[0].source, "WORKFLOW");
   assert.equal(result[1].source, "EDITED");
   assert.equal(result[1].latePenalty, false);
   assert.deepEqual(result[1].eventTypes, ["DELIVERY"]);
+});
+
+test("a milestone is added from its type and one removed; numbers follow the order sent", () => {
+  const defaults = (type) =>
+    type === "INSTALLATION"
+      ? {
+          type,
+          name: "Lắp đặt",
+          eventTypes: ["ACCEPTANCE"],
+          latePenalty: false,
+        }
+      : undefined;
+  const edits = [
+    edit(2, "60", "2026-04-01"),
+    { type: "INSTALLATION", paymentPercent: "40", dueDate: "2026-06-01" },
+  ];
+  assert.deepEqual(milestoneProblems(current, edits, period), {});
+  const { milestones, renumbered, removed } = applyMilestoneEdits(
+    current,
+    edits,
+    "1000000000",
+    defaults,
+  );
+  assert.deepEqual(
+    milestones.map((m) => [m.sequence, m.type, m.name, m.source, m.plannedVnd]),
+    [
+      [1, "STAGE_2", "Stage 2", "EDITED", "600000000"],
+      [2, "INSTALLATION", "Lắp đặt", "ADDED", "400000000"],
+    ],
+  );
+  assert.deepEqual(milestones[1].eventTypes, ["ACCEPTANCE"]);
+  assert.equal(milestones[1].latePenalty, false);
+  assert.deepEqual([...renumbered], [[2, 1]]);
+  assert.deepEqual(removed, [{ type: "STAGE_1", name: "Stage 1" }]);
+
+  // Removing an added milestone again leaves no trace of it.
+  const again = applyMilestoneEdits(
+    milestones,
+    [edit(1, "100", "2026-04-01")],
+    "1000000000",
+    defaults,
+  );
+  assert.deepEqual(again.removed, []);
+  assert.equal(
+    milestoneProblems(
+      current,
+      Array.from({ length: 9 }, () => ({
+        type: "INSTALLATION",
+        paymentPercent: "10",
+        dueDate: "2026-06-01",
+      })),
+      period,
+    ).milestones,
+    "MILESTONE_EDIT_INVALID",
+  );
+});
+
+test('a "Mốc khác" is approved by a person, whatever the policy says', () => {
+  const custom = { type: "OTHER", approval: "NONE" };
+  assert.deepEqual(approvalRolesOf(custom, "AUTO_IF_ALL_CONDITIONS"), [
+    "CONTRACT_OWNER",
+  ]);
+  assert.deepEqual(approvalRolesOf(custom, "DUAL_APPROVAL"), [
+    "CONTRACT_OWNER",
+    "SECONDARY_APPROVER",
+  ]);
+  assert.deepEqual(
+    approvalRolesOf({ type: "DELIVERY", approval: "NONE" }, "DUAL_APPROVAL"),
+    [],
+  );
+  assert.deepEqual(
+    approvalRolesOf({ type: "DELIVERY" }, "AUTO_IF_ALL_CONDITIONS"),
+    [],
+  );
 });

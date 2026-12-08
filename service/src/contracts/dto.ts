@@ -263,7 +263,18 @@ export class UpdateMembersDto {
 
 /** One milestone of PUT /contracts/{id}/milestones (openapi.yaml `MilestoneInput`). */
 export class MilestoneEditDto {
-  @IsInt() @Min(1) @Max(8) sequence!: number;
+  /** The milestone edited; left out for a new one. */
+  @ValidateIf((edit: MilestoneEditDto) => edit.type === undefined)
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  sequence?: number;
+  /** A new milestone of this type of the contract's rule set (`/templates/milestone-types`). */
+  @IsOptional() @IsString() @Matches(EVIDENCE_CODE) type?: string;
+  /** What the documents must show, in the drafter's words; empty clears it. */
+  @IsOptional() @IsString() @MaxLength(500) evidenceNote?: string;
+  /** The name of a "Mốc khác" (type OTHER); refused on other milestones. */
+  @IsOptional() @IsString() @MaxLength(120) name?: string;
   @IsString() @Matches(DECIMAL) paymentPercent!: string;
   @IsString() @Matches(ISO_DATE) dueDate!: string;
 

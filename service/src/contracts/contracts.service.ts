@@ -26,6 +26,7 @@ import { cutMilestones } from "./schedule";
 import {
   applyMilestoneEdits,
   milestoneProblems,
+  type RemovedMilestone,
   type Milestone,
 } from "./milestones";
 import {
@@ -255,6 +256,18 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
  * have is dropped. Milestones left without an executor are caught when the draft is sent for
  * review (BR-A06).
  */
+/** Duties moved to the milestones' new numbers; those of a milestone no longer there dropped. */
+const renumberDuties = (members: Member[], renumbered: Map<number, number>) =>
+  members.map((member) => ({
+    ...member,
+    duties: member.duties
+      .filter((duty) => renumbered.has(duty.sequence))
+      .map((duty) => ({
+        ...duty,
+        sequence: renumbered.get(duty.sequence)!,
+      })),
+  }));
+
 const withoutStaleDuties = (members: Member[], sequences: number[]) =>
   members.map((member) => ({
     ...member,
@@ -403,6 +416,7 @@ export class ContractsService {
             signerRoles: template.signerRoles,
           },
           workflowTemplate: workflow.id,
+          removedMilestones: [],
           milestones: cutMilestones(
             workflow.stages as Stage[],
             terms.valueVnd,
@@ -616,6 +630,8 @@ export class ContractsService {
             switchedTemplate(row, template, terms, ruleSet, changes)),
           ...(workflow && {
             workflowTemplate: workflow.id,
+            // Cut again from the workflow: nothing differs from it any more.
+            removedMilestones: [],
             milestones: cutMilestones(
               workflow.stages as Stage[],
               String(terms.valueVnd),
@@ -652,11 +668,33 @@ export class ContractsService {
       startDate: String(current.startDate),
       endDate: String(current.endDate),
     });
+    // A new milestone is of an active type of the contract's rule set: decision scores only those.
+    const ruleSetId = String(
+      current.ruleSetId ??
+        (current.templateSnapshot as { ruleSetId?: string })?.ruleSetId,
+    );
+    const types = await this.templates.catalog.milestoneTypes(ruleSetId);
+    const defaults = (type: string) => {
+      const row = types.find((item) => item.type === type);
+      return row
+        ? {
+            type,
+            name: String(row.name),
+            eventTypes: row.eventTypes as string[],
+            latePenalty: row.latePenalty !== false,
+          }
+        : undefined;
+    };
+    for (const [index, edit] of input.milestones.entries())
+      if (edit.type !== undefined && !defaults(edit.type))
+        problems[`milestones.${index}.type`] = "MILESTONE_TYPE_NOT_IN_RULE_SET";
     // Documents from the catalogue; one retired since may stay on the milestone asking for it.
     for (const [index, edit] of input.milestones.entries()) {
       if (!edit.eventTypes) continue;
       const kept =
-        milestones.find((m) => m.sequence === edit.sequence)?.eventTypes ?? [];
+        (edit.type === undefined &&
+          milestones.find((m) => m.sequence === edit.sequence)?.eventTypes) ||
+        [];
       Object.assign(
         problems,
         await this.templates.catalog.eventProblems(
@@ -674,12 +712,23 @@ export class ContractsService {
         const row = stored(tables[CONTRACT_DRAFTS], id);
         if (!row || row.version !== input.version)
           throw new ConflictException(CODES.VERSION_CONFLICT);
+        const applied = applyMilestoneEdits(
+          milestones,
+          input.milestones,
+          String(row.valueVnd),
+          defaults,
+        );
         Object.assign(row, {
-          milestones: applyMilestoneEdits(
-            milestones,
-            input.milestones,
-            String(row.valueVnd),
+          milestones: applied.milestones,
+          // Duties follow their milestone to its new number; those of a removed one go.
+          members: renumberDuties(
+            (row.members ?? []) as Member[],
+            applied.renumbered,
           ),
+          removedMilestones: [
+            ...((row.removedMilestones ?? []) as RemovedMilestone[]),
+            ...applied.removed,
+          ],
           confirmations: [],
           version: row.version + 1,
           updatedAt: new Date().toISOString(),
@@ -1068,6 +1117,8 @@ export class ContractsService {
       templateVersion: row.templateVersion,
       templateSnapshot: row.templateSnapshot,
       workflowTemplate: row.workflowTemplate,
+      // Milestones of the workflow the drafter removed; added ones are `source: "ADDED"`.
+      removedMilestones: row.removedMilestones ?? [],
       reviewerId: row.reviewerId,
       approvalPolicy: row.approvalPolicy,
       legalProfile: row.legalProfile ?? legalProfileOf(String(row.type)).code,
