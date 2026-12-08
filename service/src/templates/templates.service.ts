@@ -33,6 +33,7 @@ const percent = (value: string) => {
 /** A template as GET /templates and the administration show it. */
 const templateView = (row: RecordEntity) => ({
   id: row.id,
+  organizationId: row.organizationId ?? PLATFORM_ORG,
   code: row.code ?? row.id,
   version: row.version,
   name: row.name,

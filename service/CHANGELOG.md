@@ -2,6 +2,7 @@
 
 ## 2026-12-08
 
+- Return organizationId in contract template create/list/update responses so company administrators can identify and manage their own templates; tenant filtering and server ownership checks stay enforced.
 - Add guarded internal signing state reads and idempotent ACTIVATE/UNLOCK transitions with service audit attribution.
 - Deliver review and agreement notifications to deduplicated stored contract members.
 
