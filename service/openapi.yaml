@@ -347,6 +347,78 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/History" }
         "403": { $ref: "#/components/responses/Problem" }
+  /templates/term-standards:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
+    get:
+      tags: [templates]
+      summary: The caller's company playbook of standard terms (contract-templates:read)
+      description: >
+        For each term a standard position and an optional fallback, from the buyer's side
+        (penaltyRatePct, maxPenaltyPct, paymentTermDays: at least; graceDays: at most). A draft
+        term that misses the standard needs review, one beyond the fallback is unacceptable
+        (`termWarnings` on GET /contracts/{id}, the buyer's people only). Flagged, never refused.
+        Inherited from the platform while the company has none (`version` 0). With `type`, one
+        contract type's playbook (Ironclad keeps one per contract type); a draft is compared
+        with the playbook of its type.
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION (at type)",
+          }
+    put:
+      tags: [templates]
+      summary: Replace the caller's playbook at the version read (contract-templates:update)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [standards, version]
+              properties:
+                standards:
+                  type: array
+                  maxItems: 4
+                  items: { $ref: "#/components/schemas/TermStandard" }
+                version: { type: integer, minimum: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "INVALID_OPTION (at type), TERM_DUPLICATE (at standards: one term twice), TERM_FALLBACK_STRICTER (at standards.{i}.fallback: stricter than its standard)",
+          }
+    delete:
+      tags: [templates]
+      summary: The company follows the platform's playbook again (contract-templates:update)
+      responses:
+        "200": { $ref: "#/components/responses/TermStandards" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "SETTINGS_IS_DEFAULT (the platform's general playbook)",
+          }
+  /templates/term-standards/history:
+    parameters:
+      - $ref: "#/components/parameters/PlaybookType"
+    get:
+      tags: [templates]
+      summary: History of the caller's playbook
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
   /templates/rule-sets:
     get:
       tags: [templates]
@@ -1252,6 +1324,16 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
+    PlaybookType:
+      name: type
+      in: query
+      required: false
+      description: >
+        A contract type code: the playbook of that type (row `<owner>:<type>`), which falls back
+        to the company's general one, then the platform's for the type, then the platform's.
+        Omit for the general playbook. 422 INVALID_OPTION at `type` for a type the company does
+        not use.
+      schema: { type: string }
     ContractId:
       name: id
       in: path
@@ -1635,6 +1717,40 @@ components:
         code: { type: string }
         origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
         updatedAt: { type: string, format: date-time }
+    TermStandard:
+      type: object
+      required: [field, standard]
+      properties:
+        field:
+          enum: [penaltyRatePct, maxPenaltyPct, graceDays, paymentTermDays]
+        standard:
+          type: string
+          pattern: "^\\d{1,5}(\\.\\d{1,2})?$"
+          description: The standard position (a percent, or whole days)
+        fallback:
+          type: [string, "null"]
+          description: The weakest position still accepted after review; null for none
+        note:
+          type: [string, "null"]
+          maxLength: 300
+          description: Guidance shown to the drafter beside the term
+    TermWarning:
+      type: object
+      properties:
+        field:
+          enum: [penaltyRatePct, maxPenaltyPct, graceDays, paymentTermDays]
+        verdict:
+          enum: [REVIEW, UNACCEPTABLE]
+          description: REVIEW between the fallback and the standard, UNACCEPTABLE beyond the fallback
+        actual: { type: string }
+        op: { enum: [MIN, MAX] }
+        standard: { type: string }
+        fallback: { type: [string, "null"] }
+        note:
+          {
+            type: string,
+            description: "the playbook's guidance, when it has some",
+          }
     ApprovalTier:
       type: object
       required: [aboveVnd, policies]
@@ -2343,6 +2459,13 @@ components:
           properties:
             ruleSetId: { type: string }
             ruleSetVersion: { type: string, readOnly: true }
+            termWarnings:
+              type: array
+              readOnly: true
+              description: >
+                Terms that miss the buyer company's playbook (GET /templates/term-standards); sent
+                to the buyer's people only, absent for the supplier's
+              items: { $ref: "#/components/schemas/TermWarning" }
             approvalTiers:
               type: [array, "null"]
               readOnly: true
@@ -2464,6 +2587,36 @@ components:
                       tiers:
                         type: array
                         items: { $ref: "#/components/schemas/ApprovalTier" }
+                      updatedAt:
+                        { type: string, format: date-time, nullable: true }
+    TermStandards:
+      description: The caller's playbook of standard terms
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  data:
+                    type: object
+                    required: [id, version, standards, inherited]
+                    properties:
+                      id: { type: string }
+                      version: { type: integer }
+                      inherited: { type: boolean }
+                      type:
+                        type: [string, "null"]
+                        description: the contract type read, null for the general playbook
+                      customTypes:
+                        type: array
+                        items: { type: string }
+                        description: the types the caller's company (or the platform) set a playbook of their own for
+                      standards:
+                        type: array
+                        items: { $ref: "#/components/schemas/TermStandard" }
+                      default:
+                        type: array
+                        items: { $ref: "#/components/schemas/TermStandard" }
                       updatedAt:
                         { type: string, format: date-time, nullable: true }
     History:

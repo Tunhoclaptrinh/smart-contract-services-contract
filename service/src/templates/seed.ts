@@ -23,6 +23,8 @@ export const EVIDENCE_TYPE_ROWS = "evidence-types";
 /** The approval tiers by contract value (one row, `APPROVAL_TIERS_ID`), the administrator edits. */
 export const APPROVAL_TIER_ROWS = "approval-tiers";
 export const APPROVAL_TIERS_ID = "DEFAULT";
+/** The company playbook of standard terms, one row per company plus the platform's `DEFAULT`. */
+export const TERM_STANDARD_ROWS = "term-standards";
 /** Organization of the shared seed rows; a company's own copies (N2) carry its own id. */
 export const PLATFORM_ORG = "OPS";
 

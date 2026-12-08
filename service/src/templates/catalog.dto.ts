@@ -18,6 +18,7 @@ import {
 } from "class-validator";
 import { Transform, Type } from "class-transformer";
 import { APPROVAL_POLICIES } from "../contracts/dto";
+import { STANDARD_FIELD_NAMES } from "../contracts/standards";
 
 /**
  * On an edit, a field left out is kept; one sent must hold a value. `@IsOptional()` lets `null`
@@ -262,6 +263,29 @@ export class SetApprovalTiersDto {
   @ValidateNested({ each: true })
   @Type(() => ApprovalTierDto)
   tiers!: ApprovalTierDto[];
+  /** The version read; 0 when the company had none of its own and is setting it now. */
+  @IsInt() @Min(0) version!: number;
+}
+
+/** One position of the playbook: a percent with up to two decimals, or whole days. */
+export class TermStandardDto {
+  @IsIn(STANDARD_FIELD_NAMES) field!: (typeof STANDARD_FIELD_NAMES)[number];
+  @IsString() @Matches(/^\d{1,5}(?:\.\d{1,2})?$/) standard!: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,5}(?:\.\d{1,2})?$/)
+  fallback?: string | null;
+  /** Guidance shown to the drafter beside the term. */
+  @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+}
+
+/** PUT /templates/term-standards: the whole playbook; a term left out is not compared. */
+export class SetTermStandardsDto {
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => TermStandardDto)
+  standards!: TermStandardDto[];
   /** The version read; 0 when the company had none of its own and is setting it now. */
   @IsInt() @Min(0) version!: number;
 }

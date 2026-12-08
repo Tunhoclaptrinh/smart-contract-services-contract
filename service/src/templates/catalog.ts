@@ -14,6 +14,7 @@ import {
   MILESTONE_TEMPLATES,
   MILESTONE_TYPE_ROWS,
   PLATFORM_ORG,
+  TERM_STANDARD_ROWS,
   contractTypeSeeds,
   TYPE_DESCRIPTIONS,
   workflowSeeds,
@@ -25,6 +26,7 @@ import type {
   CreateMilestoneTypeDto,
   CreateWorkflowDto,
   SetApprovalTiersDto,
+  SetTermStandardsDto,
   StageDto,
   UpdateContractTypeDto,
   UpdateEvidenceTypeDto,
@@ -42,6 +44,12 @@ import { CUSTOM_MILESTONE } from "../contracts/milestones";
 import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
 import { DEFAULT_APPROVAL_TIERS, type ApprovalTier } from "../contracts/legal";
+import {
+  DEFAULT_TERM_STANDARDS,
+  fallbackProblem,
+  STANDARD_FIELD_NAMES,
+  type TermStandard,
+} from "../contracts/standards";
 
 /** The platform's own settings row, every company's until its administrator sets its own. */
 export const DEFAULT_SETTINGS = APPROVAL_TIERS_ID;
@@ -49,16 +57,21 @@ export const DEFAULT_SETTINGS = APPROVAL_TIERS_ID;
 /**
  * The settings row a caller reads and edits: the platform's staff (SYSTEM_ADMIN) the default, a
  * company's people (ORG_ADMIN edits, CONTRACT_OWNER reads) their company's, as each customer's
- * administrator sets its own approval rules in Ironclad or Coupa.
+ * administrator sets its own approval rules and playbook in Ironclad or Coupa.
  */
 export const settingsOwner = (actor: Actor) =>
   actor.organizationId === PLATFORM_ORG
     ? DEFAULT_SETTINGS
     : actor.organizationId;
 
+/** A settings row's id: the owner's, or the owner's for one contract type (`B010:SERVICES`). */
+const settingsId = (owner: string, type?: string) =>
+  type ? `${owner}:${type}` : owner;
+
 /** Per-company settings: the collection and the field holding the value. */
 const SETTINGS = {
   "approval-tiers": { resource: APPROVAL_TIER_ROWS, key: "tiers" },
+  "term-standards": { resource: TERM_STANDARD_ROWS, key: "standards" },
 } as const;
 type SettingsKind = keyof typeof SETTINGS;
 
@@ -236,6 +249,7 @@ const CATALOG_ROWS = {
   "evidence-types": EVIDENCE_TYPE_ROWS,
   workflows: MILESTONE_TEMPLATES,
   "approval-tiers": APPROVAL_TIER_ROWS,
+  "term-standards": TERM_STANDARD_ROWS,
 } as const;
 
 /** The tiers from the lowest value up. */
@@ -292,6 +306,16 @@ export class CatalogService {
           id: APPROVAL_TIERS_ID,
           ...stamp,
           tiers: structuredClone(DEFAULT_APPROVAL_TIERS),
+          origin: "SEED",
+        });
+    });
+    // The platform's playbook, once: every company's until its administrator sets its own.
+    await this.repo.mutate(TERM_STANDARD_ROWS, (items) => {
+      if (!items.some((item) => item.id === DEFAULT_SETTINGS))
+        items.push({
+          id: DEFAULT_SETTINGS,
+          ...stamp,
+          standards: structuredClone(DEFAULT_TERM_STANDARDS),
           origin: "SEED",
         });
     });
@@ -751,13 +775,15 @@ export class CatalogService {
   }
 
   /**
-   * The value a company works with: its own, else the platform's, else the built-in one. `skip`
+   * The value a company works with, for a contract type when given: the company's for the type,
+   * the company's, the platform's for the type, the platform's, else the built-in one. `skip`
    * leaves one row out (what applies once that row is removed).
    */
   private async effective<T>(
     kind: SettingsKind,
     organizationId: string | undefined,
     builtIn: T,
+    type?: string,
     skip?: string,
   ): Promise<{ value: T; row: RecordEntity | undefined; own: boolean }> {
     const { resource, key } = SETTINGS[kind];
@@ -765,9 +791,12 @@ export class CatalogService {
       organizationId && organizationId !== PLATFORM_ORG
         ? organizationId
         : undefined;
-    const ids = [company, DEFAULT_SETTINGS].filter(
-      (id): id is string => !!id && id !== skip,
-    );
+    const ids = [
+      company && type ? settingsId(company, type) : undefined,
+      company,
+      type ? settingsId(DEFAULT_SETTINGS, type) : undefined,
+      DEFAULT_SETTINGS,
+    ].filter((id): id is string => !!id && id !== skip);
     const rows = await this.repo.list(resource);
     for (const id of ids) {
       const row = rows.find((item) => item.id === id);
@@ -778,26 +807,38 @@ export class CatalogService {
   }
 
   /**
-   * GET /templates/approval-tiers: the caller's settings (their company's, the
-   * default for the platform's staff), with the version an edit sends back: 0 while the company
-   * still follows the platform's (`inherited`), which comes along as `default` so the screen can
-   * compare.
+   * GET /templates/{approval-tiers|term-standards}: the caller's settings (their company's, the
+   * default for the platform's staff), for one contract type when given, with the version an edit
+   * sends back: 0 while it still follows what applies above it (`inherited`), which comes along
+   * as `default` so the screen can compare. `customTypes`: the types with a row of their own.
    */
-  private async readSettings<T>(kind: SettingsKind, actor: Actor, builtIn: T) {
-    const id = settingsOwner(actor);
-    const company = id === DEFAULT_SETTINGS ? undefined : id;
+  private async readSettings<T>(
+    kind: SettingsKind,
+    actor: Actor,
+    builtIn: T,
+    type?: string,
+  ) {
+    const owner = settingsOwner(actor);
+    const id = settingsId(owner, type);
+    const company = owner === DEFAULT_SETTINGS ? undefined : owner;
     const own = await this.settingsRow(kind, id);
-    const mine = await this.effective(kind, company, builtIn);
-    const above = await this.effective(kind, company, builtIn, id);
+    const mine = await this.effective(kind, company, builtIn, type);
+    const above = await this.effective(kind, company, builtIn, type, id);
     const root = id === DEFAULT_SETTINGS;
     const inherited = !root && !own;
+    const prefix = `${owner}:`;
     return {
       id,
+      type: type ?? null,
       version: inherited ? 0 : Number(own?.version ?? 1),
       value: mine.value,
       inherited,
       ...(root ? {} : { default: above.value }),
       updatedAt: inherited ? null : (own?.updatedAt ?? null),
+      customTypes: (await this.repo.list(SETTINGS[kind].resource))
+        .map((row) => String(row.id))
+        .filter((rowId) => rowId.startsWith(prefix))
+        .map((rowId) => rowId.slice(prefix.length)),
     };
   }
 
@@ -810,8 +851,9 @@ export class CatalogService {
     actor: Actor,
     value: unknown[],
     version: number,
+    type?: string,
   ) {
-    const owner = settingsOwner(actor);
+    const owner = settingsId(settingsOwner(actor), type);
     const { resource, key } = SETTINGS[kind];
     // A company's first row of its own is a creation in the history.
     const created = !(await this.settingsRow(kind, owner));
@@ -827,7 +869,8 @@ export class CatalogService {
             throw new ConflictException(CODES.VERSION_CONFLICT);
           items.push({
             id: owner,
-            organizationId: owner,
+            organizationId: settingsOwner(actor),
+            ...(type ? { contractType: type } : {}),
             version: 1,
             createdAt: now,
             updatedAt: now,
@@ -851,8 +894,8 @@ export class CatalogService {
   }
 
   /** DELETE: a company goes back to the platform's default (409 SETTINGS_IS_DEFAULT for it). */
-  private async resetSettings(kind: SettingsKind, actor: Actor) {
-    const owner = settingsOwner(actor);
+  private async resetSettings(kind: SettingsKind, actor: Actor, type?: string) {
+    const owner = settingsId(settingsOwner(actor), type);
     if (owner === DEFAULT_SETTINGS)
       throw new ConflictException(CODES.SETTINGS_IS_DEFAULT);
     const { resource } = SETTINGS[kind];
@@ -868,8 +911,19 @@ export class CatalogService {
   }
 
   /** History of the caller's own settings row (empty while a company follows the default). */
-  async settingsHistory(kind: SettingsKind, actor: Actor) {
-    return historyOf(this.repo, SETTINGS[kind].resource, settingsOwner(actor));
+  async settingsHistory(kind: SettingsKind, actor: Actor, type?: string) {
+    if (type) await this.requireSettingsType(actor, type);
+    return historyOf(
+      this.repo,
+      SETTINGS[kind].resource,
+      settingsId(settingsOwner(actor), type),
+    );
+  }
+
+  /** A contract type a playbook may be set for: one the caller's company uses (422 otherwise). */
+  private async requireSettingsType(actor: Actor, type: string) {
+    if (!(await this.type(type, actor.organizationId)))
+      throw unprocessable({ type: "INVALID_OPTION" });
   }
 
   /** The approval tiers a buyer's drafts are checked against, from the lowest value up. */
@@ -927,6 +981,87 @@ export class CatalogService {
   async resetApprovalTiers(actor: Actor) {
     await this.resetSettings("approval-tiers", actor);
     return this.getApprovalTiers(actor);
+  }
+
+  /** The playbook a buyer's drafts are compared with (`termWarnings`). */
+  async termStandards(
+    organizationId?: string,
+    type?: string,
+  ): Promise<TermStandard[]> {
+    return (
+      await this.effective(
+        "term-standards",
+        organizationId,
+        DEFAULT_TERM_STANDARDS,
+        type,
+      )
+    ).value;
+  }
+
+  /** GET /templates/term-standards: the caller's playbook, for one type when given. */
+  async getTermStandards(actor: Actor, type?: string) {
+    if (type) await this.requireSettingsType(actor, type);
+    const { value, ...rest } = await this.readSettings(
+      "term-standards",
+      actor,
+      DEFAULT_TERM_STANDARDS,
+      type,
+    );
+    return { ...rest, standards: value };
+  }
+
+  /**
+   * PUT /templates/term-standards (`contract-templates:update`; ORG_ADMIN: their company's): the
+   * whole playbook, one position per term at most (422 `standards` TERM_DUPLICATE), a fallback
+   * never stricter than its standard (`standards.<i>.fallback` TERM_FALLBACK_STRICTER).
+   */
+  async setTermStandards(
+    actor: Actor,
+    input: SetTermStandardsDto,
+    type?: string,
+  ) {
+    if (type) await this.requireSettingsType(actor, type);
+    if (
+      new Set(input.standards.map((row) => row.field)).size !==
+      input.standards.length
+    )
+      throw unprocessable({ standards: "TERM_DUPLICATE" });
+    const standards: TermStandard[] = STANDARD_FIELD_NAMES.flatMap((field) => {
+      const row = input.standards.find((item) => item.field === field);
+      return row
+        ? [
+            {
+              field,
+              standard: row.standard,
+              fallback: row.fallback || null,
+              ...(row.note?.trim() ? { note: row.note.trim() } : {}),
+            },
+          ]
+        : [];
+    });
+    standards.forEach((row) => {
+      const problem = fallbackProblem(row);
+      if (problem)
+        throw unprocessable({
+          [`standards.${input.standards.findIndex((item) => item.field === row.field)}.fallback`]:
+            problem,
+        });
+    });
+    await this.writeSettings(
+      "term-standards",
+      actor,
+      standards,
+      input.version,
+      type,
+    );
+    return this.getTermStandards(actor, type);
+  }
+
+  /** DELETE /templates/term-standards: the company follows the platform's playbook again. */
+  async resetTermStandards(actor: Actor, type?: string) {
+    if (type) await this.requireSettingsType(actor, type);
+    await this.resetSettings("term-standards", actor, type);
+    return this.getTermStandards(actor, type);
   }
 
   /**
