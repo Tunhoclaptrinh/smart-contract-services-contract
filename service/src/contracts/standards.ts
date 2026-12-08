@@ -106,3 +106,38 @@ export function termWarnings(
     ];
   });
 }
+
+/**
+ * A legal reviewer's decision on the unacceptable terms of a draft (Ironclad: a deviation from the
+ * playbook routes to legal before signature, who approves or rejects it with a reason), with the
+ * terms as they stood when decided.
+ */
+export interface DeviationReview {
+  decision: "APPROVED" | "REJECTED";
+  userId: string;
+  name: string;
+  role: string;
+  at: string;
+  note: string | null;
+  terms: { field: StandardField; actual: string }[];
+}
+
+/** The terms beyond the fallback: those that need a legal reviewer before signature. */
+export const unacceptable = (warnings: TermWarning[]) =>
+  warnings.filter((warning) => warning.verdict === "UNACCEPTABLE");
+
+/**
+ * Whether an approval still holds: every unacceptable term now is one approved, at the same value
+ * (a term changed after the approval needs approving again).
+ */
+export function approvalCovers(
+  review: DeviationReview | null | undefined,
+  warnings: TermWarning[],
+) {
+  const approved = review?.decision === "APPROVED" ? review : undefined;
+  return unacceptable(warnings).every((warning) =>
+    approved?.terms.some(
+      (term) => term.field === warning.field && term.actual === warning.actual,
+    ),
+  );
+}

@@ -1174,6 +1174,50 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "EXECUTOR_MISSING (BR-A06: a milestone without executor), EVENT_WRONG_SIDE (BR-A06: a document of the other party), SOD_CONFLICT (BR-A07), INVALID_MEMBER (a person twice, a duty on an unknown milestone or twice, the caller left out)",
           }
+  /contracts/{id}/deviation-review:
+    parameters:
+      - $ref: "#/components/parameters/ContractId"
+    post:
+      tags: [review]
+      summary: A legal reviewer approves or rejects the terms beyond the company's playbook
+      description: >
+        Ironclad's playbook routing: terms beyond the buyer's fallback (`termWarnings` with
+        UNACCEPTABLE) need a legal reviewer before signature. The caller is a LEGAL_REVIEWER of the
+        buyer (or an ADMIN_AUDITOR, who handles exceptions under SoD-1) and a member of the draft,
+        not its drafter; the draft is one SEND_TO_SIGN may move. APPROVE records the terms as they
+        stand (a term changed later needs approving again); REJECT needs a `note` saying why and
+        keeps the draft from signature until approved. Every decision is kept
+        (`deviationReviews`) and shown in the contract's history. Raises `version`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, decision]
+              properties:
+                version: { type: integer, minimum: 1 }
+                decision: { type: string, enum: [APPROVE, REJECT] }
+                note: { type: string, maxLength: 500 }
+      responses:
+        "200": { $ref: "#/components/responses/Contract" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "PERMISSION_DENIED (not a legal reviewer or controller of the buyer), DEVIATION_SELF_APPROVAL (the drafter)",
+          }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT, INVALID_TRANSITION (not a draft), NO_DEVIATION (nothing beyond the fallback)",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "REASON_REQUIRED (at note: a rejection without a reason)",
+          }
   /contracts/{id}/transitions:
     parameters:
       - $ref: "#/components/parameters/ContractId"
@@ -1185,7 +1229,9 @@ paths:
         §5.1):
         SEND_TO_SIGN DRAFT|CHANGES_REQUESTED → AGREED (buyer; the same checks as SUBMIT_REVIEW,
         and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
-        CONFIRM records it; the buyer's name comes from the caller's token; no review round, as
+        CONFIRM records it; 422 DEVIATION_APPROVAL_REQUIRED at `deviationApproval` when a term
+        is beyond the buyer's playbook fallback and no legal reviewer approved it (POST
+        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round, as
         CodeCash; the supplier sees the contract and signs or refuses at
         their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
         hidden from the supplier again);
@@ -1751,6 +1797,27 @@ components:
             type: string,
             description: "the playbook's guidance, when it has some",
           }
+    DeviationReview:
+      type: object
+      description: >
+        A legal reviewer's decision on the terms beyond the buyer's fallback, with the terms as
+        they stood; on the latest, `current` is false once a term changed (review again)
+      properties:
+        decision: { type: string, enum: [APPROVED, REJECTED] }
+        userId: { type: string }
+        name: { type: string }
+        role: { type: string }
+        at: { type: string, format: date-time }
+        note:
+          { type: [string, "null"], description: "required for a rejection" }
+        terms:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              actual: { type: string }
+        current: { type: boolean }
     ApprovalTier:
       type: object
       required: [aboveVnd, policies]
@@ -2466,6 +2533,23 @@ components:
                 Terms that miss the buyer company's playbook (GET /templates/term-standards); sent
                 to the buyer's people only, absent for the supplier's
               items: { $ref: "#/components/schemas/TermWarning" }
+            deviationRequired:
+              type: boolean
+              readOnly: true
+              description: >
+                Buyer only: some term is beyond the fallback, so a legal reviewer must approve
+                before SEND_TO_SIGN
+            deviationReview:
+              readOnly: true
+              description: Buyer only; the latest decision, null until reviewed
+              oneOf:
+                - { $ref: "#/components/schemas/DeviationReview" }
+                - { type: "null" }
+            deviationReviews:
+              type: array
+              readOnly: true
+              description: Buyer only; every decision, oldest first
+              items: { $ref: "#/components/schemas/DeviationReview" }
             approvalTiers:
               type: [array, "null"]
               readOnly: true
