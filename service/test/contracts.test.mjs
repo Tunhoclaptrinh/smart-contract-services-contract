@@ -77,7 +77,7 @@ const draft = (overrides = {}) => ({
   title: "Cung cấp máy tính",
   type: "GOODS_SUPPLY",
   supplierId: "S015",
-  valueVnd: "1234570000",
+  valueVnd: "934570000",
   startDate: "2026-12-01",
   endDate: "2027-03-01",
   ...overrides,
@@ -128,7 +128,7 @@ test("milestones are cut from the workflow of the type and total the contract va
     ],
   );
   const total = data.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n);
-  assert.equal(total, 1234570000n, "amounts total the value exactly");
+  assert.equal(total, 934570000n, "amounts total the value exactly");
   // Due dates inside the period, not decreasing, the last one on the end date (BR-A04).
   const dates = data.milestones.map((m) => m.dueDate);
   assert.deepEqual([...dates].sort(), dates);
@@ -407,17 +407,17 @@ test("PATCH needs the version read; an edit raises it and a new type cuts new mi
   const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 1,
     type: "SOFTWARE_IMPLEMENTATION",
-    valueVnd: "2000000000",
+    valueVnd: "950000000",
   });
   assert.equal(edited.status, 200);
   const after = (await edited.json()).data;
   assert.equal(after.version, 2);
-  assert.equal(after.valueVnd, "2000000000");
+  assert.equal(after.valueVnd, "950000000");
   assert.equal(after.workflowTemplate, "WF_SOFTWARE_5STAGE");
   assert.equal(after.milestones.length, 5);
   assert.equal(
     after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
-    2000000000n,
+    950000000n,
   );
 
   const capped = await call("PATCH", `/contracts/${data.id}`, owner, {
@@ -467,7 +467,7 @@ test("PUT milestones edits shares and dates; amounts recomputed, version raised"
   assert.deepEqual(after.milestones[1].eventTypes, ["DELIVERY", "INVOICE"]);
   assert.equal(
     after.milestones.reduce((s, m) => s + BigInt(m.plannedVnd), 0n),
-    1234570000n,
+    934570000n,
     "amounts still total the value",
   );
   assert.deepEqual(after.confirmations, []);
@@ -1060,7 +1060,7 @@ test("BR-A08: a confirmation of terms that changed is reset", async () => {
   await move(data.id, supplier, "REQUEST_CHANGES", 2, "Sửa giá");
   await call("PATCH", `/contracts/${data.id}`, owner, {
     version: 2,
-    valueVnd: "1300000000",
+    valueVnd: "990000000",
   });
   const resent = (await (await move(data.id, owner, "SUBMIT_REVIEW", 3)).json())
     .data;
@@ -1285,7 +1285,7 @@ test("GET package: the agreed terms in the package's shape, members only", async
   assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
   const terms = (await res.json()).data;
   assert.equal(terms.contract.id, data.id);
-  assert.equal(terms.contract.valueVnd, "1234570000");
+  assert.equal(terms.contract.valueVnd, "934570000");
   assert.equal(terms.contract.legalProfile, "COMMERCIAL");
   assert.deepEqual(terms.parties, {
     buyer: { id: "B010", name: "Nova An Business JSC" },
@@ -1612,4 +1612,37 @@ test("REOPEN: the buyer takes an agreed contract back to a draft, hidden from th
   await move(data.id, owner, "LOCK", 3);
   const signing = await move(data.id, owner, "REOPEN", 3);
   assert.equal(signing.status, 409, "not while a session holds it");
+});
+
+test("above 1 billion VND a draft needs two approvers on each payment", async () => {
+  const weak = await create({ valueVnd: "1500000000" });
+  assert.equal(weak.status, 422, JSON.stringify(await weak.clone().json()));
+  assert.deepEqual((await weak.json()).errors, [
+    { field: "approvalPolicy", code: "APPROVAL_POLICY_TOO_WEAK" },
+  ]);
+  const auto = await create({
+    valueVnd: "1500000000",
+    approvalPolicy: "AUTO_IF_ALL_CONDITIONS",
+  });
+  assert.equal(auto.status, 422);
+
+  // Exactly 1 billion (the seed templates' default) keeps one approver.
+  assert.equal((await create({ valueVnd: "1000000000" })).status, 201);
+  const strong = await create({
+    valueVnd: "1500000000",
+    approvalPolicy: "DUAL_APPROVAL",
+  });
+  assert.equal(strong.status, 201);
+
+  // Raising the value of a one-approver draft above the line is refused too.
+  const small = (await (await create()).json()).data;
+  const raised = await call("PATCH", `/contracts/${small.id}`, owner, {
+    version: small.version,
+    valueVnd: "3000000000",
+  });
+  assert.equal(raised.status, 422);
+  assert.equal(
+    (await raised.json()).errors[0].code,
+    "APPROVAL_POLICY_TOO_WEAK",
+  );
 });

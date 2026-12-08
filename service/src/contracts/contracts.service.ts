@@ -41,6 +41,8 @@ import { transitionEvents } from "./events";
 import {
   DEFAULT_PAYMENT_TERMS,
   legalProfileOf,
+  approvalPolicyProblems,
+  type ApprovalTier,
   penaltyCapProblems,
 } from "./legal";
 import { PACKAGE_STATES, toPackageTerms } from "./package";
@@ -222,7 +224,11 @@ function signerProblems(signers: Signer[] | undefined): Record<string, string> {
  * The terms checked on every write: the chassis' draft rules, the legal cap of the type's profile
  * (BR-A05, in place of the chassis' fixed 8%), signers and the supplier.
  */
-function termProblems(actor: Actor, terms: Record<string, unknown>) {
+function termProblems(
+  actor: Actor,
+  terms: Record<string, unknown>,
+  approvalTiers: ApprovalTier[],
+) {
   const problems: Record<string, string> = {
     ...draftProblems({
       title: String(terms.title ?? ""),
@@ -245,6 +251,10 @@ function termProblems(actor: Actor, terms: Record<string, unknown>) {
       problems,
       penaltyCapProblems(String(terms.type), String(terms.maxPenaltyPct)),
     );
+  Object.assign(
+    problems,
+    approvalPolicyProblems(terms.valueVnd, terms.approvalPolicy, approvalTiers),
+  );
   // The supplier is another company than the buyer drafting the contract.
   if (terms.supplierId === actor.organizationId)
     problems.supplierId = CODES.INVALID_SUPPLIER;
@@ -351,7 +361,11 @@ export class ContractsService {
       startDate: input.startDate,
       endDate: input.endDate,
     };
-    const problems = termProblems(actor, terms);
+    const problems = termProblems(
+      actor,
+      terms,
+      await this.templates.catalog.approvalTiers(),
+    );
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     // The milestone template the drafter chose, else the template's, else the type's default.
@@ -575,7 +589,11 @@ export class ContractsService {
           )
         : await this.contractRuleSet(current);
     if (!ruleSet) throw unprocessable({ ruleSetId: "INVALID_OPTION" });
-    const problems = termProblems(actor, terms);
+    const problems = termProblems(
+      actor,
+      terms,
+      await this.templates.catalog.approvalTiers(),
+    );
     if (Object.keys(problems).length) throw unprocessable(problems);
 
     const recut =
@@ -814,6 +832,7 @@ export class ContractsService {
       current,
       input,
       await this.templates.catalog.sideOf(),
+      await this.templates.catalog.approvalTiers(),
     );
 
     // The outbox is written in the same transaction: the event exists if and only if the step does.
@@ -969,6 +988,7 @@ export class ContractsService {
     current: RecordEntity,
     input: TransitionDto,
     sideOf: SideOf,
+    approvalTiers: ApprovalTier[],
   ): (row: RecordEntity) => Record<string, unknown> {
     const reason = input.reason?.trim() || null;
     switch (input.action) {
@@ -984,6 +1004,8 @@ export class ContractsService {
             signerRoles: (current.templateSnapshot as { signerRoles?: string })
               ?.signerRoles,
             approvalPolicy: String(current.approvalPolicy),
+            valueVnd: String(current.valueVnd),
+            approvalTiers,
           },
           sideOf,
         );

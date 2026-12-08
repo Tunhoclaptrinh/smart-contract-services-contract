@@ -28,7 +28,7 @@ const input = (overrides = {}) => ({
   type: "SERVICES",
   supplierId: "S015",
   supplierName: "Phú Minh Technology JSC",
-  valueVnd: "1234567890",
+  valueVnd: "934567890",
   startDate: "2026-12-01",
   endDate: "2027-06-30",
   ...overrides,

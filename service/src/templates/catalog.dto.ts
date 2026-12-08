@@ -17,6 +17,7 @@ import {
   ValidateNested,
 } from "class-validator";
 import { Transform, Type } from "class-transformer";
+import { APPROVAL_POLICIES } from "../contracts/dto";
 
 /**
  * On an edit, a field left out is kept; one sent must hold a value. `@IsOptional()` lets `null`
@@ -239,5 +240,25 @@ export class UpdateWorkflowDto {
   @Type(() => StageDto)
   stages?: StageDto[];
   @SentNotNull() @IsBoolean() active?: boolean;
+  @IsInt() @Min(1) version!: number;
+}
+
+/** One approval tier: above this value (whole VND, "0": every contract) these policies only. */
+export class ApprovalTierDto {
+  @IsString() @Matches(/^(0|[1-9]\d{0,12})$/) aboveVnd!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsIn(APPROVAL_POLICIES, { each: true })
+  policies!: (typeof APPROVAL_POLICIES)[number][];
+}
+
+/** PUT /templates/approval-tiers: the whole list replaces the tiers. */
+export class SetApprovalTiersDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(6)
+  @ValidateNested({ each: true })
+  @Type(() => ApprovalTierDto)
+  tiers!: ApprovalTierDto[];
   @IsInt() @Min(1) version!: number;
 }

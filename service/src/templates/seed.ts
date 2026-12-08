@@ -20,6 +20,9 @@ export const CONTRACT_TYPE_ROWS = "contract-types";
 export const MILESTONE_TYPE_ROWS = "milestone-types";
 /** The business documents a milestone may require, each with the party that submits it. */
 export const EVIDENCE_TYPE_ROWS = "evidence-types";
+/** The approval tiers by contract value (one row, `APPROVAL_TIERS_ID`), the administrator edits. */
+export const APPROVAL_TIER_ROWS = "approval-tiers";
+export const APPROVAL_TIERS_ID = "DEFAULT";
 /** Organization of the shared seed rows; a company's own copies (N2) carry its own id. */
 export const PLATFORM_ORG = "OPS";
 

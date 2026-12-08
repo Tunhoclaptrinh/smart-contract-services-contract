@@ -278,6 +278,57 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "RECORD_NOT_FOUND",
           }
+  /templates/approval-tiers:
+    get:
+      tags: [templates]
+      summary: Approval tiers by contract value (any signed-in user)
+      description: >
+        Which approval policies a contract may choose by its value: the tier with the highest
+        `aboveVnd` strictly below the value applies. Drafting checks `approvalPolicy` against it
+        (422 APPROVAL_POLICY_TOO_WEAK). Before any edit: every policy up to 1,000,000,000 VND,
+        DUAL_APPROVAL or FINANCE_PLUS_OWNER above.
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+    put:
+      tags: [templates]
+      summary: Replace the approval tiers at the version read (contract-templates:update)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tiers, version]
+              properties:
+                tiers:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  items: { $ref: "#/components/schemas/ApprovalTier" }
+                version: { type: integer, minimum: 1 }
+      responses:
+        "200": { $ref: "#/components/responses/ApprovalTiers" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "VERSION_CONFLICT",
+          }
+        "422":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "TIER_ZERO_MISSING (at tiers: no tier at 0), TIER_DUPLICATE (two tiers at one value), TIER_LOOSER_THAN_BELOW (at tiers.{i}.policies: a higher value allows a policy a lower one refuses)",
+          }
+  /templates/approval-tiers/history:
+    get:
+      tags: [templates]
+      summary: History of the approval tiers (who changed them, when, before and after)
+      description: >
+        `contract-templates:update`. Read from the sealed audit log, newest first.
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "403": { $ref: "#/components/responses/Problem" }
   /templates/rule-sets:
     get:
       tags: [templates]
@@ -700,7 +751,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company); every problem listed in errors[]",
+            description: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT (BR-A05: maxPenaltyPct above the cap of the type's legal profile), PENALTY_INCONSISTENT, INVALID_PENALTY, INVALID_VALUE, INVALID_DATES, INVALID_PAYMENT_TERMS, PAYMENT_TERMS_INCOMPLETE, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER (the buyer's own company), APPROVAL_POLICY_TOO_WEAK (at approvalPolicy: a policy the value's approval tier does not allow, GET /templates/approval-tiers); every problem listed in errors[]",
           }
     get:
       tags: [contracts]
@@ -850,7 +901,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "as POST /contracts: PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER",
+            description: "as POST /contracts: PENALTY_CAP_EXCEEDS_LEGAL_LIMIT, PENALTY_INCONSISTENT, INVALID_DATES, INVALID_SIGNER, SIGNERS_BOTH_SIDES, SIGNER_COUNT, INVALID_SUPPLIER, APPROVAL_POLICY_TOO_WEAK (checked on the merged terms)",
           }
   /contracts/{id}/milestones:
     parameters:
@@ -1005,7 +1056,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
+            description: "APPROVAL_POLICY_TOO_WEAK (on SUBMIT_REVIEW and SEND_TO_SIGN: a policy the value's approval tier does not allow), PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
           }
   /contracts/{id}/package:
     parameters:
@@ -1481,6 +1532,26 @@ components:
         code: { type: string }
         origin: { enum: [SEED, APP], description: "nạp sẵn hay quản trị thêm" }
         updatedAt: { type: string, format: date-time }
+    ApprovalTier:
+      type: object
+      required: [aboveVnd, policies]
+      properties:
+        aboveVnd:
+          type: string
+          pattern: "^(0|[1-9][0-9]{0,12})$"
+          description: Whole VND; the tier applies to a value strictly above it ("0" is every contract)
+        policies:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum:
+              [
+                AUTO_IF_ALL_CONDITIONS,
+                SINGLE_BUYER_APPROVAL,
+                DUAL_APPROVAL,
+                FINANCE_PLUS_OWNER,
+              ]
     HistoryEntry:
       type: object
       required: [at, action, actorId, actorName, actorRole, changes]
@@ -2031,6 +2102,25 @@ components:
             activatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
   responses:
+    ApprovalTiers:
+      description: The approval tiers, from the lowest value up
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - properties:
+                  data:
+                    type: object
+                    required: [id, version, tiers]
+                    properties:
+                      id: { type: string, example: DEFAULT }
+                      version: { type: integer }
+                      tiers:
+                        type: array
+                        items: { $ref: "#/components/schemas/ApprovalTier" }
+                      updatedAt:
+                        { type: string, format: date-time, nullable: true }
     History:
       description: The writes to the row, newest first
       content:

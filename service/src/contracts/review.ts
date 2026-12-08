@@ -13,6 +13,7 @@ import {
 } from "./members";
 import { milestoneProblems, type Milestone } from "./milestones";
 import { approvalRolesOf } from "./package";
+import { approvalPolicyProblems, type ApprovalTier } from "./legal";
 
 const MAX_SIGNERS = 4;
 
@@ -29,6 +30,10 @@ export interface ReviewDraft {
   signerRoles?: string;
   /** The approval policy (`SINGLE_BUYER_APPROVAL`…): the roles that approve each milestone. */
   approvalPolicy?: string;
+  /** Whole VND: above the line the policy needs two approvers (drafts saved before the check). */
+  valueVnd?: string;
+  /** The approval tiers the administrator set (`approval-tiers`); the defaults when not given. */
+  approvalTiers?: ApprovalTier[];
 }
 
 /** The party a signing role belongs to: the supplier's own role, every other one the buyer's. */
@@ -97,5 +102,13 @@ export function reviewProblems(
       !members.some((row) => row.party === "BUYER" && row.role === role),
   );
   if (missing.length) problems.members = CODES.APPROVAL_ROLE_MISSING;
+  Object.assign(
+    problems,
+    approvalPolicyProblems(
+      draft.valueVnd,
+      draft.approvalPolicy,
+      draft.approvalTiers,
+    ),
+  );
   return problems;
 }

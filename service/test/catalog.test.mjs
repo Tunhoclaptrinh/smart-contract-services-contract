@@ -724,3 +724,90 @@ test("an edit cannot empty a field with null", async () => {
   ].sort();
   assert.deepEqual(fields, ["eventTypes", "name"]);
 });
+
+test("the administrator sets which approval policies each contract value may choose", async () => {
+  const ALL = [
+    "AUTO_IF_ALL_CONDITIONS",
+    "SINGLE_BUYER_APPROVAL",
+    "DUAL_APPROVAL",
+    "FINANCE_PLUS_OWNER",
+  ];
+  const TWO = ["DUAL_APPROVAL", "FINANCE_PLUS_OWNER"];
+  // Drafting reads the tiers; before any edit: anything up to 1 billion, two approvers above.
+  const read = await json(
+    await call("GET", "/templates/approval-tiers", owner),
+  );
+  assert.deepEqual(read.tiers, [
+    { aboveVnd: "0", policies: ALL },
+    { aboveVnd: "1000000000", policies: TWO },
+  ]);
+  const put = (token, tiers, version = read.version) =>
+    call("PUT", "/templates/approval-tiers", token, { tiers, version });
+  const tiers = [
+    { aboveVnd: "0", policies: ALL },
+    { aboveVnd: "500000000", policies: ["SINGLE_BUYER_APPROVAL", ...TWO] },
+    { aboveVnd: "2000000000", policies: TWO },
+  ];
+
+  assert.equal((await put(owner, tiers)).status, 403);
+  const codes = async (res) => {
+    assert.equal(res.status, 422);
+    return (await res.json()).errors;
+  };
+  assert.deepEqual(await codes(await put(admin, tiers.slice(1))), [
+    { field: "tiers", code: "TIER_ZERO_MISSING" },
+  ]);
+  assert.deepEqual(
+    await codes(await put(admin, [tiers[0], tiers[2], { ...tiers[2] }])),
+    [{ field: "tiers", code: "TIER_DUPLICATE" }],
+  );
+  // A bigger contract is never checked less than a smaller one.
+  assert.deepEqual(
+    await codes(
+      await put(admin, [
+        tiers[0],
+        tiers[2],
+        { aboveVnd: "3000000000", policies: ALL },
+      ]),
+    ),
+    [{ field: "tiers.2.policies", code: "TIER_LOOSER_THAN_BELOW" }],
+  );
+  const empty = await put(admin, [{ aboveVnd: "0", policies: [] }]);
+  assert.equal(empty.status, 400);
+  assert.equal((await put(admin, tiers, read.version + 5)).status, 409);
+
+  const saved = await put(admin, tiers);
+  assert.equal(saved.status, 200, JSON.stringify(await saved.clone().json()));
+  assert.equal((await json(saved)).version, read.version + 1);
+
+  // Drafts follow the new tiers.
+  const create = (valueVnd, approvalPolicy) =>
+    call("POST", "/contracts", owner, draft({ valueVnd, approvalPolicy }));
+  const auto = await create("800000000", "AUTO_IF_ALL_CONDITIONS");
+  assert.equal(auto.status, 422);
+  assert.equal((await auto.json()).errors[0].code, "APPROVAL_POLICY_TOO_WEAK");
+  assert.equal(
+    (await create("800000000", "SINGLE_BUYER_APPROVAL")).status,
+    201,
+  );
+  assert.equal(
+    (await create("1500000000", "SINGLE_BUYER_APPROVAL")).status,
+    201,
+  );
+  assert.equal(
+    (await create("2500000000", "SINGLE_BUYER_APPROVAL")).status,
+    422,
+  );
+
+  const { entries } = await json(
+    await call("GET", "/templates/approval-tiers/history", admin),
+  );
+  assert.equal(entries[0].action, "UPDATE");
+  assert.ok(entries[0].changes.some((c) => c.field === "tiers"));
+  assert.equal(
+    (await call("GET", "/templates/approval-tiers/history", owner)).status,
+    403,
+  );
+  // Back to the defaults for whatever runs next on this storage.
+  assert.equal((await put(admin, read.tiers, read.version + 1)).status, 200);
+});

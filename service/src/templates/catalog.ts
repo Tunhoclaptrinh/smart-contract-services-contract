@@ -5,6 +5,8 @@ import {
 } from "@nestjs/common";
 import { Repository, type Actor, type RecordEntity } from "@sc/nest-common";
 import {
+  APPROVAL_TIER_ROWS,
+  APPROVAL_TIERS_ID,
   CONTRACT_TEMPLATES,
   CONTRACT_TYPE_ROWS,
   EVIDENCE_TYPE_ROWS,
@@ -21,6 +23,7 @@ import type {
   CreateEvidenceTypeDto,
   CreateMilestoneTypeDto,
   CreateWorkflowDto,
+  SetApprovalTiersDto,
   StageDto,
   UpdateContractTypeDto,
   UpdateEvidenceTypeDto,
@@ -37,6 +40,7 @@ import { toCents } from "../contracts/schedule";
 import { CUSTOM_MILESTONE } from "../contracts/milestones";
 import { MILESTONE_DESCRIPTIONS } from "./milestone-descriptions";
 import { adminEntry, assertDeletable, DRAFTS, historyOf } from "./history";
+import { DEFAULT_APPROVAL_TIERS, type ApprovalTier } from "../contracts/legal";
 
 /** A contract type as GET /templates/contract-types and the administration show it. */
 const typeView = (row: RecordEntity, workflows: RecordEntity[]) => ({
@@ -165,7 +169,12 @@ const CATALOG_ROWS = {
   "milestone-types": MILESTONE_TYPE_ROWS,
   "evidence-types": EVIDENCE_TYPE_ROWS,
   workflows: MILESTONE_TEMPLATES,
+  "approval-tiers": APPROVAL_TIER_ROWS,
 } as const;
+
+/** The tiers from the lowest value up. */
+const byValue = (a: ApprovalTier, b: ApprovalTier) =>
+  BigInt(a.aboveVnd) < BigInt(b.aboveVnd) ? -1 : 1;
 
 @Injectable()
 export class CatalogService {
@@ -209,6 +218,16 @@ export class CatalogService {
             active: row.active ?? true,
           });
       }
+    });
+    // The approval tiers by value, once: what drafting checked before they were data.
+    await this.repo.mutate(APPROVAL_TIER_ROWS, (items) => {
+      if (!items.some((item) => item.id === APPROVAL_TIERS_ID))
+        items.push({
+          id: APPROVAL_TIERS_ID,
+          ...stamp,
+          tiers: structuredClone(DEFAULT_APPROVAL_TIERS),
+          origin: "SEED",
+        });
     });
     // The documents execution and decision know, with their party (BR-A06), missing ones by code.
     const evidenceNames = evidenceTypeNames("vi");
@@ -610,6 +629,76 @@ export class CatalogService {
     );
     if (!found) throw unprocessable({ workflowId: "INVALID_OPTION" });
     return found;
+  }
+
+  /** The approval tiers drafting checks a contract's policy against, from the lowest value up. */
+  async approvalTiers(): Promise<ApprovalTier[]> {
+    const row = (await this.repo.list(APPROVAL_TIER_ROWS)).find(
+      (item) => item.id === APPROVAL_TIERS_ID,
+    );
+    const tiers = Array.isArray(row?.tiers)
+      ? (row.tiers as ApprovalTier[])
+      : DEFAULT_APPROVAL_TIERS;
+    return [...tiers].sort(byValue);
+  }
+
+  /** GET /templates/approval-tiers: the tiers, with the version an edit sends back. */
+  async getApprovalTiers() {
+    const row = (await this.repo.list(APPROVAL_TIER_ROWS)).find(
+      (item) => item.id === APPROVAL_TIERS_ID,
+    );
+    return {
+      id: APPROVAL_TIERS_ID,
+      version: row?.version ?? 1,
+      tiers: await this.approvalTiers(),
+      updatedAt: row?.updatedAt ?? null,
+    };
+  }
+
+  /**
+   * PUT /templates/approval-tiers (`contract-templates:update`): the whole list. One tier starts
+   * at 0 (every contract has a tier), no two at the same value (422 `tiers` TIER_ZERO_MISSING,
+   * TIER_DUPLICATE), and a higher value never allows a policy a lower one refuses
+   * (TIER_LOOSER_THAN_BELOW: a bigger contract is never checked less).
+   */
+  async setApprovalTiers(actor: Actor, input: SetApprovalTiersDto) {
+    const tiers = input.tiers
+      .map((tier) => ({
+        aboveVnd: tier.aboveVnd,
+        policies: [...new Set(tier.policies)] as string[],
+      }))
+      .sort(byValue);
+    if (new Set(tiers.map((tier) => tier.aboveVnd)).size !== tiers.length)
+      throw unprocessable({ tiers: "TIER_DUPLICATE" });
+    if (tiers[0].aboveVnd !== "0")
+      throw unprocessable({ tiers: "TIER_ZERO_MISSING" });
+    tiers.forEach((tier, index) => {
+      if (
+        index > 0 &&
+        tier.policies.some((p) => !tiers[index - 1].policies.includes(p))
+      )
+        throw unprocessable({
+          [`tiers.${index}.policies`]: "TIER_LOOSER_THAN_BELOW",
+        });
+    });
+    await this.repo.mutate(
+      APPROVAL_TIER_ROWS,
+      (items) => {
+        const row = items.find((item) => item.id === APPROVAL_TIERS_ID);
+        if (!row) throw new NotFoundException(CODES.NOT_FOUND);
+        const version = Number(row.version);
+        if (version !== input.version)
+          throw new ConflictException(CODES.VERSION_CONFLICT);
+        Object.assign(row, {
+          tiers,
+          version: version + 1,
+          updatedAt: new Date().toISOString(),
+          updatedBy: actor.id,
+        });
+      },
+      adminEntry("UPDATE", APPROVAL_TIER_ROWS, APPROVAL_TIERS_ID, actor),
+    );
+    return this.getApprovalTiers();
   }
 
   /**
