@@ -106,6 +106,47 @@ test("the administrator adds a template; drafters see it and its type's rule set
   assert.ok(list.contractTemplates.some((t) => t.id === "SERVICE_DUAL"));
 });
 
+test("company templates expose their owner on create, list and edit without crossing tenants", async () => {
+  const company = actor("company-admin", "ORG_ADMIN", "B010");
+  const outsider = actor("other-admin", "ORG_ADMIN", "B020");
+  const created = await call(
+    "POST",
+    "/templates",
+    company,
+    template({ code: "COMPANY_TEMPLATE" }),
+  );
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).data.organizationId, "B010");
+  const own = (await (await call("GET", "/templates", company)).json()).data
+    .contractTemplates;
+  assert.equal(
+    own.find((row) => row.id === "COMPANY_TEMPLATE").organizationId,
+    "B010",
+  );
+  assert.equal(
+    own.find((row) => row.id === "BUYER_FIRST").organizationId,
+    "OPS",
+  );
+  const other = (await (await call("GET", "/templates", outsider)).json()).data
+    .contractTemplates;
+  assert.equal(
+    other.some((row) => row.id === "COMPANY_TEMPLATE"),
+    false,
+  );
+  const edited = await call("PATCH", "/templates/COMPANY_TEMPLATE", company, {
+    version: 1,
+    name: "Company updated template",
+  });
+  assert.equal(edited.status, 200);
+  assert.equal((await edited.json()).data.organizationId, "B010");
+  const denied = await call("PATCH", "/templates/COMPANY_TEMPLATE", outsider, {
+    version: 2,
+    name: "Not my template",
+  });
+  assert.equal(denied.status, 404);
+  assert.equal((await denied.json()).code, "RECORD_NOT_FOUND");
+});
+
 test("a code already used is 409; a cap over the legal 8% is 422 (BR-A05)", async () => {
   const again = await call(
     "POST",

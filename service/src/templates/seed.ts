@@ -416,17 +416,35 @@ export const workflowSeeds = (): WorkflowSeed[] => [
 /** The four Data Pack types: their rule set and the workflow a new draft starts from. */
 /**
  * What each seed type covers: people pick a type by it, and the contract reader matches a contract
- * to a type by it (the name alone does not tell "thiết kế, thi công" from "cung cấp").
+ * to a type by it (the name alone does not tell "thiết kế, thi công" from "cung cấp"). Each says
+ * what the contract buys, the phrases it uses, how it pays, and which neighbour takes the
+ * contracts it does not cover, so the reader can tell neighbours apart.
  */
 export const TYPE_DESCRIPTIONS: Record<string, string> = {
   GOODS_SUPPLY:
-    "Mua bán, cung cấp hàng hoá, vật tư, máy móc, thiết bị: bên bán giao hàng, bên mua kiểm tra, nghiệm thu rồi thanh toán; có thể kèm lắp đặt và bảo hành.",
+    'Mua đứt hàng hoá, vật tư, máy móc, thiết bị: quyền sở hữu chuyển sang bên mua. Hợp đồng hay ghi "mua bán", "cung cấp", "cung ứng", "bên bán giao hàng"; có thể kèm vận chuyển, lắp đặt, chạy thử, bảo hành. Trả theo giao hàng, nghiệm thu, hết bảo hành. Không dùng khi chỉ thuê (không chuyển quyền sở hữu), khi làm phần mềm theo yêu cầu (Triển khai phần mềm) hay bảo trì định kỳ (Bảo trì).',
   SERVICES:
-    "Thuê bên ngoài thực hiện một dịch vụ hoặc công việc: tư vấn, thiết kế, thi công, cải tạo, đào tạo, vận hành; trả theo giai đoạn bàn giao và nghiệm thu, thường giữ lại tiền bảo hành.",
+    'Thuê bên ngoài làm một công việc có kết quả bàn giao: tư vấn, khảo sát, thiết kế, thi công, xây lắp, cải tạo, sửa chữa một lần, đào tạo, tổ chức sự kiện. Hợp đồng hay ghi "dịch vụ", "thực hiện công việc", "giao nhận thầu", "bên nhận thầu". Trả theo giai đoạn: tạm ứng khi khởi động, bàn giao giữa kỳ, nghiệm thu cuối, thường giữ lại tiền bảo hành. Không dùng khi phần lớn giá trị là hàng hoá mua đứt (Cung cấp hàng hoá), là phần mềm, hệ thống công nghệ thông tin (Triển khai phần mềm), hay là bảo trì, hỗ trợ lặp lại theo kỳ (Bảo trì).',
   SOFTWARE_IMPLEMENTATION:
-    "Xây dựng, triển khai hoặc tích hợp phần mềm, hệ thống công nghệ thông tin: duyệt yêu cầu, kiểm thử chấp nhận (UAT), chạy chính thức, bảo hành.",
+    'Xây dựng, tuỳ biến, triển khai hoặc tích hợp phần mềm, hệ thống công nghệ thông tin theo yêu cầu bên mua. Hợp đồng hay ghi "phát triển phần mềm", "triển khai hệ thống", "tích hợp", "phân tích yêu cầu", "kiểm thử chấp nhận (UAT)", "vận hành chính thức (go-live)". Trả theo duyệt yêu cầu, qua UAT, go-live, hết bảo hành. Không dùng khi chỉ mua bản quyền hay thiết bị công nghệ thông tin có sẵn (Cung cấp hàng hoá), hay chỉ thuê bao, bảo trì, hỗ trợ phần mềm đang chạy (Bảo trì).',
   MAINTENANCE:
+    'Bảo trì, bảo dưỡng định kỳ, hỗ trợ kỹ thuật hoặc thuê bao cho máy móc, hệ thống, phần mềm bên mua đang dùng, trong một thời hạn (tháng, quý, năm). Hợp đồng hay ghi "bảo trì", "bảo dưỡng định kỳ", "hỗ trợ kỹ thuật", "cam kết chất lượng dịch vụ (SLA)", "gia hạn thuê bao". Trả khi kích hoạt dịch vụ, rồi theo từng kỳ hoặc khi hết thời hạn. Không dùng cho bảo hành đi kèm khi mua hàng (thuộc hợp đồng mua hàng đó) hay sửa chữa một lần có bàn giao (Dịch vụ).',
+};
+
+/** The descriptions earlier seeds wrote: a seed type still carrying one gets the current text. */
+export const PREVIOUS_TYPE_DESCRIPTIONS: Record<string, string[]> = {
+  GOODS_SUPPLY: [
+    "Mua bán, cung cấp hàng hoá, vật tư, máy móc, thiết bị: bên bán giao hàng, bên mua kiểm tra, nghiệm thu rồi thanh toán; có thể kèm lắp đặt và bảo hành.",
+  ],
+  SERVICES: [
+    "Thuê bên ngoài thực hiện một dịch vụ hoặc công việc: tư vấn, thiết kế, thi công, cải tạo, đào tạo, vận hành; trả theo giai đoạn bàn giao và nghiệm thu, thường giữ lại tiền bảo hành.",
+  ],
+  SOFTWARE_IMPLEMENTATION: [
+    "Xây dựng, triển khai hoặc tích hợp phần mềm, hệ thống công nghệ thông tin: duyệt yêu cầu, kiểm thử chấp nhận (UAT), chạy chính thức, bảo hành.",
+  ],
+  MAINTENANCE: [
     "Bảo trì, bảo dưỡng, hỗ trợ kỹ thuật cho máy móc, hệ thống hoặc phần mềm đang dùng, theo kỳ hoặc theo cam kết dịch vụ; trả khi kích hoạt và khi hoàn thành từng kỳ.",
+  ],
 };
 
 export const contractTypeSeeds = () =>
