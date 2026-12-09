@@ -1148,7 +1148,26 @@ test("BR-A08: a confirmation of terms that changed is reset", async () => {
   assert.equal((await old.json()).code, "CONFIRMATION_RESET");
 });
 
-test("signing locks, unlocks and activates an agreed contract; others may not", async () => {
+const internal = (
+  id,
+  body,
+  key = "test-signing-contract-key-00000000001",
+  idempotency = "test-saga:ACTIVATE",
+) =>
+  fetch(
+    `${base}/internal/signing/contracts/${id}${body ? "/transitions" : ""}`,
+    {
+      method: body ? "POST" : "GET",
+      headers: {
+        "x-signing-key": key,
+        "content-type": "application/json",
+        ...(idempotency ? { "Idempotency-Key": idempotency } : {}),
+      },
+      body: body && JSON.stringify(body),
+    },
+  );
+
+test("a person may lock an agreed contract for signing, but only signing activates or unlocks it", async () => {
   const withFinance = [
     ...team(),
     { userId: "u-audit", party: "BUYER", duties: [] },
@@ -1163,24 +1182,35 @@ test("signing locks, unlocks and activates an agreed contract; others may not", 
   await move(data.id, owner, "CONFIRM", 2);
   await move(data.id, supplier, "CONFIRM", 2);
 
-  const steps = [
-    ["LOCK", "SIGNING"],
-    ["UNLOCK", "AGREED"],
-    ["LOCK", "SIGNING"],
-    ["ACTIVATE", "ACTIVE"],
-  ];
-  for (const [action, state] of steps) {
-    const denied = await move(data.id, auditor, action, 2);
-    assert.equal(denied.status, 403, `auditor ${action}`);
-    assert.equal((await denied.json()).code, "PERMISSION_DENIED");
-    assert.equal((await move(data.id, stranger, action, 2)).status, 404);
-    const res = await move(data.id, owner, action, 2);
-    assert.equal(res.status, 200, action);
-    assert.equal((await res.json()).data.state, state);
-  }
+  const denied = await move(data.id, auditor, "LOCK", 2);
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).code, "PERMISSION_DENIED");
+  assert.equal((await move(data.id, stranger, "LOCK", 2)).status, 404);
+  const locked = await move(data.id, owner, "LOCK", 2);
+  assert.equal(locked.status, 200);
+  assert.equal((await locked.json()).data.state, "SIGNING");
+
+  // Nobody's token activates a contract nobody has signed, nor reopens a signing in progress:
+  // not the owner, not a signer of the supplier.
+  for (const action of ["ACTIVATE", "UNLOCK"])
+    for (const who of [owner, supplier]) {
+      const refused = await move(data.id, who, action, 2);
+      assert.equal(refused.status, 403, action);
+      assert.equal((await refused.json()).code, "SIGNING_ACTION_FORBIDDEN");
+    }
+  const still = (
+    await (await call("GET", `/contracts/${data.id}`, owner)).json()
+  ).data;
+  assert.equal(still.state, "SIGNING");
+  assert.equal(still.activatedAt ?? null, null);
+
+  // Signing, once every signature is in, activates it on its own route.
+  const activated = await internal(data.id, { action: "ACTIVATE", version: 2 });
+  assert.equal(activated.status, 200);
   const active = (
     await (await call("GET", `/contracts/${data.id}`, supplier)).json()
   ).data;
+  assert.equal(active.state, "ACTIVE");
   assert.ok(active.activatedAt);
 
   const cancel = await move(data.id, owner, "CANCEL", 2);
@@ -1188,7 +1218,7 @@ test("signing locks, unlocks and activates an agreed contract; others may not", 
   assert.equal((await cancel.json()).code, "INVALID_TRANSITION");
 });
 
-test("LOCK needs a member who signs or runs the session", async () => {
+test("LOCK needs one of the signers or a buyer who runs the signing", async () => {
   const withAuditor = [
     ...team(),
     { userId: "u-audit", party: "BUYER", duties: [] },
@@ -1203,7 +1233,10 @@ test("LOCK needs a member who signs or runs the session", async () => {
   assert.equal(denied.status, 403);
   assert.equal((await denied.json()).code, "PERMISSION_DENIED");
   assert.equal((await move(data.id, stranger, "LOCK", 2)).status, 404);
-  assert.equal((await move(data.id, finance, "LOCK", 2)).status, 200);
+  // signing:sign is "assigned": a finance approver who is not a signer of this contract may not.
+  assert.equal((await move(data.id, finance, "LOCK", 2)).status, 403);
+  // The supplier's signer may open the signing.
+  assert.equal((await move(data.id, supplier, "LOCK", 2)).status, 200);
 });
 
 test("BR-A01: a draft cancelled before review stays hidden from the supplier", async () => {
@@ -1345,7 +1378,14 @@ test("the last CONFIRM writes contract.agreed once; UNLOCK writes nothing", asyn
   );
   await move(data.id, supplier, "CONFIRM", 2);
   await move(data.id, owner, "LOCK", 2);
-  await move(data.id, owner, "UNLOCK", 2);
+  // Signing undoes its lock on its own route (compensation of saga S1).
+  const unlocked = await internal(
+    data.id,
+    { action: "UNLOCK", version: 2 },
+    undefined,
+    "test-saga-agreed:UNLOCK",
+  );
+  assert.equal(unlocked.status, 200);
   const events = outboxOf(data.id);
   assert.deepEqual(
     events.map((e) => e.type),
@@ -1904,25 +1944,6 @@ test("a drafter cannot approve their own deviations; a draft with none has nothi
   assert.equal(none.status, 409);
   assert.equal((await none.json()).code, "NO_DEVIATION");
 });
-
-const internal = (
-  id,
-  body,
-  key = "test-signing-contract-key-00000000001",
-  idempotency = "test-saga:ACTIVATE",
-) =>
-  fetch(
-    `${base}/internal/signing/contracts/${id}${body ? "/transitions" : ""}`,
-    {
-      method: body ? "POST" : "GET",
-      headers: {
-        "x-signing-key": key,
-        "content-type": "application/json",
-        ...(idempotency ? { "Idempotency-Key": idempotency } : {}),
-      },
-      body: body && JSON.stringify(body),
-    },
-  );
 
 test("internal signing: guarded minimal read, restricted actions, version, replay and audit", async () => {
   const data = await readyDraft();

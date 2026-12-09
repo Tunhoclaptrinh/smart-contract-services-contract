@@ -948,6 +948,10 @@ export class ContractsService {
 
   /** 403 unless the caller is of the party the action belongs to (`TRANSITIONS[action].by`). */
   private authorize(actor: Actor, row: RecordEntity, action: Action) {
+    // Only signing knows that every signature is in: activating, and undoing a lock, come from
+    // its internal route (`x-signing-key`), never from a person's token.
+    if (action === "ACTIVATE" || action === "UNLOCK")
+      throw new ForbiddenException("SIGNING_ACTION_FORBIDDEN");
     const party = partyOf(actor, row);
     const by = TRANSITIONS[action].by;
     const allowed =
@@ -957,11 +961,15 @@ export class ContractsService {
           ? party === "SUPPLIER"
           : by === "MEMBER"
             ? party !== undefined
-            : // SIGNING: the signing service forwards the token of a member who signs or runs
-              // the signing session (signing:sign, signing:cancel of permissions.json).
-              party !== undefined &&
-              (can(actor.role, "signing:sign") ||
-                can(actor.role, "signing:cancel"));
+            : // LOCK: signing forwards the token of the person opening the session: one of the
+              // contract's signers (signing:sign is "assigned") or a buyer who runs the
+              // signing (signing:cancel is "org"). Another member cannot lock it.
+              (party !== undefined &&
+                can(actor.role, "signing:sign") &&
+                ((row.signers ?? []) as Signer[]).some(
+                  (signer) => signer.userId === actor.id,
+                )) ||
+              (party === "BUYER" && can(actor.role, "signing:cancel"));
     if (!allowed) throw new ForbiddenException(CODES.FORBIDDEN);
   }
 
