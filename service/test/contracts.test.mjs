@@ -96,6 +96,15 @@ test("a buyer drafts from a template: DRAFT, version 1, a code, the template cop
   assert.deepEqual(data.confirmations, []);
 });
 
+test("the free-order template drafts a contract with no fixed signing turns", async () => {
+  const res = await create({ templateId: "CUSTOM" });
+  assert.equal(res.status, 201);
+  const { data } = await res.json();
+  assert.equal(data.templateSnapshot.id, "CUSTOM");
+  assert.equal(data.templateSnapshot.signerRoles ?? "", "");
+  assert.equal(data.state, "DRAFT");
+});
+
 test("milestones are cut from the workflow of the type and total the contract value (BR-A03)", async () => {
   const { data } = await (await create()).json();
   assert.equal(data.workflowTemplate, "WF_GOODS_4STAGE");

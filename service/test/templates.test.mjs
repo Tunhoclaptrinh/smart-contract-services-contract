@@ -46,13 +46,14 @@ const getTemplates = () =>
 const totalHundredths = (stages) =>
   stages.reduce((sum, s) => sum + Number(s.paymentPercent.replace(".", "")), 0);
 
-test("a signed-in user gets the four contract templates and the eight workflows", async () => {
+test("a signed-in user gets the five contract templates and the eight workflows", async () => {
   const res = await getTemplates();
   assert.equal(res.status, 200);
   const { data } = await res.json();
 
   assert.deepEqual(data.contractTemplates.map((t) => t.id).sort(), [
     "BUYER_FIRST",
+    "CUSTOM",
     "SINGLE_SIGNER",
     "SUPPLIER_FIRST",
     "THREE_PARTY",
@@ -114,7 +115,7 @@ test("a restart on the same storage does not seed the templates twice", async ()
   await stop();
   await start();
   const { data } = await (await getTemplates()).json();
-  assert.equal(data.contractTemplates.length, 4);
+  assert.equal(data.contractTemplates.length, 5);
   // Two milestone templates per Data Pack type: the Data Pack one and a shorter choice.
   assert.equal(data.workflows.length, 8);
 });
