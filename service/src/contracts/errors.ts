@@ -45,6 +45,14 @@ export const CODES = {
   APPROVAL_ROLE_MISSING: "APPROVAL_ROLE_MISSING",
   /** BR-A07: the only people approving a milestone by role also carry it out. */
   SELF_APPROVAL: "SELF_APPROVAL",
+  /**
+   * A milestone's documents of a party carried out by nobody holding the role that may submit
+   * them at execution (the buyer's by LEGAL_REVIEWER, the supplier's by SUPPLIER): it would wait on
+   * evidence nobody can send.
+   */
+  EVIDENCE_ROLE_MISSING: "EVIDENCE_ROLE_MISSING",
+  /** No buyer member is a FINANCE_APPROVER: an eligible milestone could never be ordered paid. */
+  PAYER_MISSING: "PAYER_MISSING",
   /** Above 1 billion VND a contract is paid with two approvers (legal.ts). */
   APPROVAL_POLICY_TOO_WEAK: "APPROVAL_POLICY_TOO_WEAK",
   /** POST /templates with a code another template already has. */

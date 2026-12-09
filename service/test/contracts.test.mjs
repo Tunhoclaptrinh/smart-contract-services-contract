@@ -794,6 +794,7 @@ const team = () => [
   {
     userId: "u-legal",
     party: "BUYER",
+    role: "LEGAL_REVIEWER",
     duties: [duty(1, "EXECUTOR"), duty(3, "EXECUTOR")],
     eventTypes: ["CONTRACT_SIGNED", "ACCEPTANCE"],
   },
@@ -803,6 +804,8 @@ const team = () => [
     duties: [duty(2, "EXECUTOR"), duty(4, "EXECUTOR")],
     eventTypes: ["DELIVERY", "WARRANTY_COMPLETED"],
   },
+  // Orders the payment of an eligible milestone (PAYER_MISSING without).
+  { userId: "u-finance", party: "BUYER", role: "FINANCE_APPROVER", duties: [] },
 ];
 
 test("PUT members sets duties; a new buyer member sees the draft, the supplier not yet", async () => {
@@ -824,6 +827,7 @@ test("PUT members sets duties; a new buyer member sees the draft, the supplier n
       ["u-owner", 2],
       ["u-legal", 2],
       ["u-supplier", 2],
+      ["u-finance", 0],
     ],
   );
   assert.equal(
@@ -972,10 +976,7 @@ test("SUBMIT_REVIEW: an unready draft 422, a member without draft rights 403", a
     ),
   );
 
-  const withFinance = [
-    ...team(),
-    { userId: "u-finance", party: "BUYER", duties: [] },
-  ];
+  const withFinance = [...team()];
   const ready = await readyDraft(withFinance);
   const denied = await move(ready.id, finance, "SUBMIT_REVIEW", 2);
   assert.equal(denied.status, 403);
@@ -1049,10 +1050,7 @@ test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays c
 // CANCEL is the buyer's (transitions.ts): the supplier and a buyer member without draft rights
 // are refused; from AGREED, before any signing session, the buyer may still cancel.
 test("CANCEL: the supplier and the finance approver get 403; an agreed contract may be cancelled", async () => {
-  const withFinance = [
-    ...team(),
-    { userId: "u-finance", party: "BUYER", duties: [] },
-  ];
+  const withFinance = [...team()];
   const data = await readyDraft(withFinance);
   const byFinance = await move(data.id, finance, "CANCEL", 2);
   assert.equal(byFinance.status, 403);
@@ -1172,7 +1170,6 @@ const internal = (
 test("a person may lock an agreed contract for signing, but only signing activates or unlocks it", async () => {
   const withFinance = [
     ...team(),
-    { userId: "u-finance", party: "BUYER", duties: [] },
     { userId: "u-audit", party: "BUYER", duties: [] },
   ];
   // A member without signing:sign or signing:cancel, and a person outside the contract.
@@ -1224,7 +1221,6 @@ test("a person may lock an agreed contract for signing, but only signing activat
 test("LOCK needs one of the signers or a buyer who runs the signing", async () => {
   const withAuditor = [
     ...team(),
-    { userId: "u-finance", party: "BUYER", duties: [] },
     { userId: "u-audit", party: "BUYER", duties: [] },
   ];
   const data = await readyDraft(withAuditor);
@@ -1323,7 +1319,7 @@ test("SUBMIT_REVIEW: the approval policy's roles must be held by buyer members",
   assert.equal(policy.status, 200, JSON.stringify(await policy.clone().json()));
   const saved = await call("PUT", `/contracts/${data.id}/members`, owner, {
     version: 2,
-    members: team(),
+    members: team().filter((m) => m.role !== "FINANCE_APPROVER"),
   });
   assert.equal(saved.status, 200);
   const missing = await move(data.id, owner, "SUBMIT_REVIEW", 3);
@@ -1337,7 +1333,6 @@ test("SUBMIT_REVIEW: the approval policy's roles must be held by buyer members",
   );
 
   const withFinance = team();
-  withFinance[1].role = "FINANCE_APPROVER";
   await call("PUT", `/contracts/${data.id}/members`, owner, {
     version: 3,
     members: withFinance,

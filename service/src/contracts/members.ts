@@ -141,6 +141,53 @@ export function executorProblems(
 }
 
 /**
+ * The role of each party that may submit its documents at execution (`evidence:submit`, and
+ * execution's party check): the buyer's contract officer, the supplier. The contract owner and the
+ * approvers do not submit, so they stay free to approve.
+ */
+export const SUBMITTER_ROLE: Record<Party, string> = {
+  BUYER: "LEGAL_REVIEWER",
+  SUPPLIER: "SUPPLIER",
+};
+
+/** Documents execution counts as done by the signing itself: nobody submits them. */
+const SIGNED_BY_SIGNING = new Set(["CONTRACT_SIGNED"]);
+
+/**
+ * Whether every party with documents on a milestone has one of its executors holding the role
+ * that may submit them (`SUBMITTER_ROLE`). A supplier member without a role counts, since every
+ * supplier account is a SUPPLIER; a buyer member must say LEGAL_REVIEWER. Keyed `milestones.<i>`.
+ */
+export function submitterProblems(
+  members: Member[],
+  milestones: { sequence: number; eventTypes?: string[] }[],
+  sideOf: SideOf = builtInSide,
+): Record<string, string> {
+  const problems: Record<string, string> = {};
+  milestones.forEach((milestone, index) => {
+    const sides = new Set(
+      (milestone.eventTypes ?? [])
+        .filter((type) => !SIGNED_BY_SIGNING.has(type))
+        .map(sideOf),
+    );
+    const submits = (party: Party) =>
+      members.some(
+        (member) =>
+          member.party === party &&
+          (member.role === SUBMITTER_ROLE[party] ||
+            (party === "SUPPLIER" && !member.role)) &&
+          member.duties.some(
+            (duty) =>
+              duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
+          ),
+      );
+    if ([...sides].some((side) => side && !submits(side)))
+      problems[`milestones.${index}`] = "EVIDENCE_ROLE_MISSING";
+  });
+  return problems;
+}
+
+/**
  * BR-A07, separation of duties: nobody approves a milestone they carry out, so a person never
  * signs off their own work.
  */

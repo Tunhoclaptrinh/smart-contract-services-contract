@@ -8,6 +8,7 @@ import { CODES } from "./errors";
 import {
   executorProblems,
   sodProblems,
+  submitterProblems,
   type Member,
   type SideOf,
 } from "./members";
@@ -102,6 +103,18 @@ export function reviewProblems(
       !members.some((row) => row.party === "BUYER" && row.role === role),
   );
   if (missing.length) problems.members = CODES.APPROVAL_ROLE_MISSING;
+  // Payment of an eligible milestone is ordered by the buyer's finance approver on the contract.
+  else if (
+    !members.some(
+      (row) => row.party === "BUYER" && row.role === "FINANCE_APPROVER",
+    )
+  )
+    problems.members = CODES.PAYER_MISSING;
+  // Who submits the documents at execution must hold the role allowed to (else nobody can).
+  for (const [key, code] of Object.entries(
+    submitterProblems(members, milestones, sideOf),
+  ))
+    problems[key] ??= code;
   // BR-A07 for the roles that approve: a person carrying out a milestone may hold one of them only
   // when another role, held by someone else, approves it too. Under a one-person policy the
   // contract owner carrying out a milestone would otherwise sign off their own work alone.
