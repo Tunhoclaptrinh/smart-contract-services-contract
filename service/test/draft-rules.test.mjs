@@ -102,7 +102,7 @@ test("a new template brings its copy and text, and clears signers when the order
     documentBody: "Văn bản mẫu cũ",
     templateSnapshot: {
       documentBody: "Văn bản mẫu cũ",
-      signerRoles: "BUYER_FIRST",
+      signerRoles: "CONTRACT_OWNER;SUPPLIER",
     },
   };
   const template = {
@@ -110,7 +110,7 @@ test("a new template brings its copy and text, and clears signers when the order
     version: 2,
     name: "Mẫu mới",
     documentBody: "Văn bản mẫu mới",
-    signerRoles: "SUPPLIER_FIRST",
+    signerRoles: "SUPPLIER;CONTRACT_OWNER",
   };
   const fields = switchedTemplate(
     row,
@@ -125,7 +125,7 @@ test("a new template brings its copy and text, and clears signers when the order
   // Text the drafter wrote is kept; the same signing order keeps the signers.
   const own = switchedTemplate(
     { ...row, documentBody: "Văn bản tự soạn" },
-    { ...template, signerRoles: "BUYER_FIRST" },
+    { ...template, signerRoles: "CONTRACT_OWNER;SUPPLIER" },
     { type: "SERVICES" },
     { id: "R", version: "1.0.0" },
     {},

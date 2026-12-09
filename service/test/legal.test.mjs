@@ -1,7 +1,12 @@
 // Legal profile of a contract type (contracts/legal.ts): P1, BR-A05 cap by type.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { legalProfileOf, penaltyCapProblems } from "../dist/contracts/legal.js";
+import {
+  approvalPolicyProblems,
+  legalProfileOf,
+  penaltyCapProblems,
+  tierOf,
+} from "../dist/contracts/legal.js";
 import { unprocessable } from "../dist/contracts/errors.js";
 
 const TYPES = [
@@ -46,4 +51,55 @@ test("unprocessable keeps PENALTY_CAP_EXCEEDS_LEGAL_LIMIT directly as primary co
     { field: "title", code: "TITLE_REQUIRED" },
     { field: "maxPenaltyPct", code: "PENALTY_CAP_EXCEEDS_LEGAL_LIMIT" },
   ]);
+});
+
+// The default tiers: any policy up to and including 1 billion VND, two approvers strictly above it.
+test("approval tiers: one dong above 1 billion needs two approvers", () => {
+  assert.deepEqual(
+    approvalPolicyProblems("1000000001", "SINGLE_BUYER_APPROVAL"),
+    { approvalPolicy: "APPROVAL_POLICY_TOO_WEAK" },
+  );
+  assert.deepEqual(
+    approvalPolicyProblems("1000000000", "SINGLE_BUYER_APPROVAL"),
+    {},
+  );
+  assert.deepEqual(
+    approvalPolicyProblems("1500000000", "FINANCE_PLUS_OWNER"),
+    {},
+  );
+});
+
+// tierOf sorts by value itself, so the administrator may list the tiers in any order.
+test("approval tiers given out of order still pick the highest one passed", () => {
+  const tiers = [
+    { aboveVnd: "5000000000", policies: ["FINANCE_PLUS_OWNER"] },
+    { aboveVnd: "0", policies: ["SINGLE_BUYER_APPROVAL", "DUAL_APPROVAL"] },
+    { aboveVnd: "1000000000", policies: ["DUAL_APPROVAL"] },
+  ];
+  assert.equal(tierOf("500", tiers).aboveVnd, "0");
+  assert.equal(tierOf("1000000001", tiers).aboveVnd, "1000000000");
+  assert.equal(tierOf("5000000001", tiers).aboveVnd, "5000000000");
+  assert.deepEqual(
+    approvalPolicyProblems("2000000000", "SINGLE_BUYER_APPROVAL", tiers),
+    { approvalPolicy: "APPROVAL_POLICY_TOO_WEAK" },
+  );
+  assert.deepEqual(
+    approvalPolicyProblems("2000000000", "DUAL_APPROVAL", tiers),
+    {},
+  );
+  assert.deepEqual(
+    approvalPolicyProblems("6000000000", "DUAL_APPROVAL", tiers),
+    { approvalPolicy: "APPROVAL_POLICY_TOO_WEAK" },
+  );
+});
+
+// Pins current behaviour: a value that is not whole VND digits falls in no tier, so no policy is
+// refused here (the value itself is checked elsewhere, on the edit).
+test("approval tiers: a value that is not digits is not checked", () => {
+  assert.equal(tierOf("abc", [{ aboveVnd: "0", policies: [] }]), undefined);
+  assert.deepEqual(approvalPolicyProblems("abc", "SINGLE_BUYER_APPROVAL"), {});
+  assert.deepEqual(
+    approvalPolicyProblems(undefined, "SINGLE_BUYER_APPROVAL"),
+    {},
+  );
 });

@@ -2,19 +2,17 @@
 // (ANTHROPIC_BASE_URL), and the checks the service makes of what the model proposes.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { signActorToken } from "../../packages/nest-common/dist/index.js";
+import { startService, stopService } from "./helpers/service.mjs";
 import {
   checkSuggestions,
   dueFrom,
 } from "../dist/contracts/milestone-reader.js";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
 const dirs = [];
 const children = [];
 
@@ -69,33 +67,15 @@ const completion = (claude) => ({
 async function start(env) {
   const dataDir = mkdtempSync(join(tmpdir(), "contract-suggest-"));
   dirs.push(dataDir);
-  const port = 3900 + Math.floor(Math.random() * 300);
-  const child = spawn(process.execPath, ["service/dist/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      ANTHROPIC_API_KEY: "",
-      ANTHROPIC_AUTH_TOKEN: "",
-      OPENAI_API_KEY: "",
-      STORAGE_DRIVER: "file",
-      DATA_DIR: dataDir,
-      API_PORT: String(port),
-      NODE_ENV: "development",
-      ...env,
-    },
-    stdio: "ignore",
+  const { child, base } = await startService({
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_AUTH_TOKEN: "",
+    OPENAI_API_KEY: "",
+    DATA_DIR: dataDir,
+    ...env,
   });
   children.push(child);
-  const base = `http://127.0.0.1:${port}/api/v1`;
-  for (let i = 0; i < 80; i++) {
-    const ok = await fetch(`${base}/health`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (ok) return base;
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  throw new Error("contract did not start");
+  return base;
 }
 
 let withReader;
@@ -110,8 +90,8 @@ before(async () => {
     start({ OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: `${stand_in}/v1` }),
   ]);
 });
-after(() => {
-  for (const child of children) child.kill();
+after(async () => {
+  await Promise.all(children.map(stopService));
   claude.close();
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });

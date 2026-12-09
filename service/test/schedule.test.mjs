@@ -52,3 +52,22 @@ test("cut milestones total the contract value exactly: the last takes the remain
   assert.equal(milestones.at(-1).dueDate, "2027-03-01");
   assert.ok(milestones.every((m) => m.source === "WORKFLOW"));
 });
+
+// Rounding to nearest would give 67 + 33; the first share rounds down, the last takes the rest.
+test("BR-A03: cut milestones round each share down", () => {
+  const stages = ["66.67", "33.33"].map((percent, i) => ({
+    sequence: i + 1,
+    type: `T${i + 1}`,
+    name: `Stage ${i + 1}`,
+    paymentPercent: percent,
+    eventTypes: [],
+    latePenalty: true,
+    offsetDays: (i + 1) * 10,
+    approval: "CONTRACT",
+  }));
+  const milestones = cutMilestones(stages, "100", "2026-12-01", "2027-03-01");
+  assert.deepEqual(
+    milestones.map((m) => m.plannedVnd),
+    ["66", "34"],
+  );
+});

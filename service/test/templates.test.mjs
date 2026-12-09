@@ -1,47 +1,23 @@
 // GET /templates over HTTP on the built service (TV2 task 4): seed data, sign-in required, seeded once.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { signActorToken } from "../../packages/nest-common/dist/index.js";
+import { startService, stopService } from "./helpers/service.mjs";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataDir = mkdtempSync(join(tmpdir(), "contract-templates-"));
-const port = 3600 + Math.floor(Math.random() * 300);
-const base = `http://127.0.0.1:${port}/api/v1`;
+let port;
+let base;
 let child;
 
-/** Starts the service on the shared throwaway storage and waits for /health. */
+/** Starts the service on the shared throwaway storage (same port on a restart), waits for /health. */
 async function start() {
-  child = spawn(process.execPath, ["service/dist/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      STORAGE_DRIVER: "file",
-      DATA_DIR: dataDir,
-      API_PORT: String(port),
-      NODE_ENV: "development",
-    },
-    stdio: "ignore",
-  });
-  for (let i = 0; i < 80; i++) {
-    const ok = await fetch(`${base}/health`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (ok) return;
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  throw new Error("contract did not start");
+  ({ child, port, base } = await startService({ DATA_DIR: dataDir }, port));
 }
 async function stop() {
-  if (!child) return;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill();
-  await exited;
+  await stopService(child);
   child = undefined;
 }
 before(start);
@@ -70,7 +46,7 @@ const getTemplates = () =>
 const totalHundredths = (stages) =>
   stages.reduce((sum, s) => sum + Number(s.paymentPercent.replace(".", "")), 0);
 
-test("a signed-in user gets the four contract templates and the four workflows", async () => {
+test("a signed-in user gets the four contract templates and the eight workflows", async () => {
   const res = await getTemplates();
   assert.equal(res.status, 200);
   const { data } = await res.json();
@@ -88,15 +64,26 @@ test("a signed-in user gets the four contract templates and the four workflows",
   assert.equal(buyerFirst.maxPenaltyPct, "8.00");
   assert.equal(buyerFirst.graceDays, 5);
 
-  const byType = Object.fromEntries(
-    data.workflows.map((w) => [w.contractType, w]),
-  );
-  assert.equal(byType.GOODS_SUPPLY.id, "WF_GOODS_4STAGE");
-  assert.equal(byType.SERVICES.id, "WF_SERVICE_4STAGE");
-  assert.equal(byType.SOFTWARE_IMPLEMENTATION.id, "WF_SOFTWARE_5STAGE");
-  assert.equal(byType.MAINTENANCE.id, "WF_MAINTENANCE_3STAGE");
-  assert.equal(byType.SOFTWARE_IMPLEMENTATION.stages.length, 5);
-  assert.equal(byType.MAINTENANCE.stages.length, 3);
+  // Two workflows per Data Pack type: the Data Pack one, looked up by id, and a shorter choice.
+  assert.equal(data.workflows.length, 8);
+  const byId = Object.fromEntries(data.workflows.map((w) => [w.id, w]));
+  const dataPack = {
+    WF_GOODS_4STAGE: ["GOODS_SUPPLY", 4],
+    WF_SERVICE_4STAGE: ["SERVICES", 4],
+    WF_SOFTWARE_5STAGE: ["SOFTWARE_IMPLEMENTATION", 5],
+    WF_MAINTENANCE_3STAGE: ["MAINTENANCE", 3],
+  };
+  for (const [id, [contractType, stages]] of Object.entries(dataPack)) {
+    assert.ok(byId[id], id);
+    assert.equal(byId[id].contractType, contractType, id);
+    assert.equal(byId[id].stages.length, stages, id);
+  }
+  for (const type of Object.values(dataPack).map(([type]) => type))
+    assert.equal(
+      data.workflows.filter((w) => w.contractType === type).length,
+      2,
+      type,
+    );
 });
 
 test("every workflow totals 100.00 and its due-date offsets do not decrease", async () => {

@@ -26,6 +26,13 @@ test("an odd value split in three never loses a dong", () => {
   assert.deepEqual(shares, ["33", "33", "34"]);
 });
 
+// 66.67% of 100 is 66.67: rounding to nearest would give 67, rounding down gives 66.
+test("BR-A03: a share rounds down, never to the nearest dong", () => {
+  assert.deepEqual(splitVnd("100", ["66.67", "33.33"]), ["66", "34"]);
+  // 50.5 rounds down to 50; the last share takes the odd dong.
+  assert.deepEqual(splitVnd("101", ["50.00", "50.00"]), ["50", "51"]);
+});
+
 test("a draft stored in million VND moves to whole VND once", () => {
   const row = {
     id: "B010-2026-0001",

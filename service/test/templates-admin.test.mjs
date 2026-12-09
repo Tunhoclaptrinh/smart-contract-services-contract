@@ -1,47 +1,23 @@
 // POST and PATCH /templates over HTTP (template administration).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { signActorToken } from "../../packages/nest-common/dist/index.js";
+import { startService, stopService } from "./helpers/service.mjs";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataDir = mkdtempSync(join(tmpdir(), "contract-template-admin-"));
-const port = 3600 + Math.floor(Math.random() * 300);
-const base = `http://127.0.0.1:${port}/api/v1`;
+let port;
+let base;
 let child;
 
-/** Starts the service on the shared throwaway storage and waits for /health. */
+/** Starts the service on the shared throwaway storage (same port on a restart), waits for /health. */
 async function start() {
-  child = spawn(process.execPath, ["service/dist/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      STORAGE_DRIVER: "file",
-      DATA_DIR: dataDir,
-      API_PORT: String(port),
-      NODE_ENV: "development",
-    },
-    stdio: "ignore",
-  });
-  for (let i = 0; i < 80; i++) {
-    const ok = await fetch(`${base}/health`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (ok) return;
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  throw new Error("contract did not start");
+  ({ child, port, base } = await startService({ DATA_DIR: dataDir }, port));
 }
 async function stop() {
-  if (!child) return;
-  const exited = new Promise((done) => child.once("exit", done));
-  child.kill();
-  await exited;
+  await stopService(child);
   child = undefined;
 }
 before(start);
