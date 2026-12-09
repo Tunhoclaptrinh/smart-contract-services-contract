@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { CUSTOM_MILESTONE, MAX_MILESTONES } from "./milestones";
+import { readerTimeout } from "./reader-limits";
 
 /** One page of the contract's text, as the browser read it from the PDF (pdf.js). */
 export interface PageText {
@@ -463,7 +464,7 @@ async function askOpenAI(
   schema: Record<string, unknown>,
   user: string,
 ): Promise<Proposal> {
-  const response = await new OpenAI().chat.completions.create({
+  const response = await new OpenAI(readerTimeout()).chat.completions.create({
     model,
     temperature: 0,
     messages: [
@@ -486,7 +487,7 @@ async function askClaude(
   schema: Record<string, unknown>,
   user: string,
 ): Promise<Proposal> {
-  const response = await new Anthropic().beta.messages.create({
+  const response = await new Anthropic(readerTimeout()).beta.messages.create({
     model,
     max_tokens: 16000,
     // A refusal is re-run on another model inside the same call, instead of no suggestion.

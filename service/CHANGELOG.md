@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- **feat(contract): bound the contract reader's model calls** — mỗi lời gọi mô hình chờ tối đa 90 giây (`MILESTONE_READER_TIMEOUT_MS`), thử lại 1 lần rồi trả 502 `MILESTONE_READER_FAILED` thay vì treo tới 10 phút; mỗi người đọc tối đa 10 file trong 10 phút (`MILESTONE_READER_CALLS`, `MILESTONE_READER_WINDOW_S`), quá thì 429 `MILESTONE_READER_BUSY` kèm `Retry-After`; request bị từ chối trước khi gọi mô hình không bị tính
 - **feat(contract): add the `CUSTOM` contract template (free signing order)** — mẫu nạp sẵn không cố định thứ tự ký và văn bản để trống: người soạn tự chọn người ký ở bước 3; DB đã nạp mẫu trước đó được thêm mẫu này một lần khi khởi động, không đổi mẫu cũ
 - **fix(contract): no milestone approved only by the person carrying it out (BR-A07 by role)** — gửi rà soát trả 422 `SELF_APPROVAL` tại `milestones.{index}` khi mọi người giữ vai trò duyệt mốc đó cũng là người làm mốc (ví dụ chủ hợp đồng làm mốc dưới `SINGLE_BUYER_APPROVAL`); hết lỗi khi một vai trò duyệt khác do người khác giữ (`DUAL_APPROVAL` có người duyệt cấp 2) hoặc người khác bên mua làm mốc; còn thiếu vai trò thì chỉ báo `APPROVAL_ROLE_MISSING`
 

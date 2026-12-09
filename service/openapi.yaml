@@ -1141,10 +1141,15 @@ paths:
             $ref: "#/components/responses/Problem",
             description: "INVALID_OPTION at `type` (unknown or retired contract type)",
           }
+        "429":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "MILESTONE_READER_BUSY: the user read too many files lately (default 10 in 10 minutes, MILESTONE_READER_CALLS / MILESTONE_READER_WINDOW_S); the `Retry-After` header gives the seconds to wait. Requests refused before the model is called do not count.",
+          }
         "502":
           {
             $ref: "#/components/responses/Problem",
-            description: "MILESTONE_READER_FAILED (the model declined or answered something unreadable)",
+            description: "MILESTONE_READER_FAILED (the model declined, answered something unreadable, or did not answer within MILESTONE_READER_TIMEOUT_MS, default 90 s, after one retry)",
           }
         "503":
           {
