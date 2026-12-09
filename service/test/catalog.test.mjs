@@ -299,6 +299,20 @@ test("only the administrator writes; versions guard edits; the default stays act
   assert.equal(refused.status, 422);
 });
 
+test("a workflow cuts no more stages than a draft holds milestones (8)", async () => {
+  const stages = Array.from({ length: 9 }, (_, i) =>
+    stage(i + 1, "DELIVERY", i < 8 ? "11" : "12", 10 + i),
+  );
+  const res = await call("POST", "/templates/workflows", admin, {
+    id: "WF_GOODS_9STAGE",
+    name: "Cung cấp hàng: 9 đợt",
+    contractType: "GOODS_SUPPLY",
+    stages,
+  });
+  // A 9-stage workflow would cut a draft that can never be sent for review.
+  assert.equal(res.status, 400);
+});
+
 test("an administrator adds a milestone type to a rule set, and a workflow may then use it", async () => {
   const before = await json(
     await call(

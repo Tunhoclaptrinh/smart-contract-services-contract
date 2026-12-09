@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   Post,
+  Res,
   ServiceUnavailableException,
   UseFilters,
 } from "@nestjs/common";
@@ -16,11 +17,14 @@ import {
   type TypeChoice,
 } from "./milestone-reader";
 import { MilestoneSuggestionsDto } from "./suggestions.dto";
+import { ReaderBusy, ReaderQuota } from "./reader-limits";
+import type { Response } from "express";
 import { ReaderFailureFilter } from "./reader-failure.filter";
 
 /** No key for a model (OpenAI or Claude): the drafter types the milestones. */
 export const READER_UNAVAILABLE = "MILESTONE_READER_UNAVAILABLE";
 export { READER_FAILED } from "./reader-failure.filter";
+export { READER_BUSY } from "./reader-limits";
 
 /**
  * POST /contracts/milestone-suggestions: the terms and payment milestones a model (OpenAI or
@@ -33,6 +37,9 @@ export { READER_FAILED } from "./reader-failure.filter";
 @Controller("contracts")
 @UseFilters(ReaderFailureFilter)
 export class SuggestionsController {
+  /** Model calls per user (429 MILESTONE_READER_BUSY past the limit), per instance. */
+  private readonly quota = new ReaderQuota();
+
   constructor(private readonly catalog: CatalogService) {}
 
   @Post("milestone-suggestions")
@@ -41,6 +48,7 @@ export class SuggestionsController {
   async create(
     @CurrentUser() actor: Actor,
     @Body() body: MilestoneSuggestionsDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
     if (!readerAvailable())
       throw new ServiceUnavailableException(READER_UNAVAILABLE);
@@ -88,6 +96,14 @@ export class SuggestionsController {
       for (const kind of active)
         for (const type of allowed(kind.ruleSetId))
           types.get(type)?.contractTypes?.push(String(kind.code));
+    // Only a request that reaches the model counts against the user's calls.
+    try {
+      this.quota.take(actor.id);
+    } catch (error) {
+      if (error instanceof ReaderBusy)
+        res.setHeader("Retry-After", String(error.retryAfter));
+      throw error;
+    }
     // A failure of the model call is the filter's business (502 MILESTONE_READER_FAILED).
     const proposal = await proposeMilestones({
       pages: body.pages,

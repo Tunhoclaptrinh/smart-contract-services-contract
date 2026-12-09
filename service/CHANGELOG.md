@@ -2,6 +2,9 @@
 
 ## 2026-12-09
 
+- **fix(contract): refuse impossible dates, a zero value to read against and workflows longer than a draft** — hạn mốc như `2027-02-30` (xếp chuỗi vẫn lọt) trả 422 `MILESTONE_DATES_INVALID`, hạn mô hình đọc ra không có thật thành `DUE_DATE_MISSING` thay vì bị `Date.parse` đổi sang tháng sau; `valueVnd: "0"` ở gợi ý mốc trả 400 thay vì 502 (chia cho 0) sau khi đã gọi mô hình; mẫu mốc tối đa 8 giai đoạn (`MAX_MILESTONES`) thay vì 20, vì bản nháp cắt từ mẫu 9 giai đoạn không gửi rà soát được
+- **feat(contract): say what the suggested shares lack of 100%** — `POST /contracts/milestone-suggestions` trả thêm `missingPercent` (phần còn thiếu tới 100%, `"0"` khi đủ hoặc vượt) để web chỉ hiển thị, không tự trừ phần trăm
+- **feat(contract): bound the contract reader's model calls** — mỗi lời gọi mô hình chờ tối đa 90 giây (`MILESTONE_READER_TIMEOUT_MS`), thử lại 1 lần rồi trả 502 `MILESTONE_READER_FAILED` thay vì treo tới 10 phút; mỗi người đọc tối đa 10 file trong 10 phút (`MILESTONE_READER_CALLS`, `MILESTONE_READER_WINDOW_S`), quá thì 429 `MILESTONE_READER_BUSY` kèm `Retry-After`; request bị từ chối trước khi gọi mô hình không bị tính
 - **feat(contract): add the `CUSTOM` contract template (free signing order)** — mẫu nạp sẵn không cố định thứ tự ký và văn bản để trống: người soạn tự chọn người ký ở bước 3; DB đã nạp mẫu trước đó được thêm mẫu này một lần khi khởi động, không đổi mẫu cũ
 - **fix(contract): no milestone approved only by the person carrying it out (BR-A07 by role)** — gửi rà soát trả 422 `SELF_APPROVAL` tại `milestones.{index}` khi mọi người giữ vai trò duyệt mốc đó cũng là người làm mốc (ví dụ chủ hợp đồng làm mốc dưới `SINGLE_BUYER_APPROVAL`); hết lỗi khi một vai trò duyệt khác do người khác giữ (`DUAL_APPROVAL` có người duyệt cấp 2) hoặc người khác bên mua làm mốc; còn thiếu vai trò thì chỉ báo `APPROVAL_ROLE_MISSING`
 

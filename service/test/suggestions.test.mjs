@@ -12,6 +12,7 @@ import {
   checkSuggestions,
   dueFrom,
 } from "../dist/contracts/milestone-reader.js";
+import { ReaderQuota } from "../dist/contracts/reader-limits.js";
 
 const dirs = [];
 const children = [];
@@ -72,27 +73,51 @@ async function start(env) {
     ANTHROPIC_AUTH_TOKEN: "",
     OPENAI_API_KEY: "",
     DATA_DIR: dataDir,
+    MILESTONE_READER_CALLS: "1000",
     ...env,
   });
   children.push(child);
   return base;
 }
 
+/** A model that never answers in time: the service must give up instead of waiting minutes. */
+const slow = createServer((req) => {
+  req.resume();
+  // Never answers; the service's timeout ends the call.
+});
+
 let withReader;
 let withoutReader;
 let withOpenAI;
+let withSmallQuota;
+let withSlowModel;
 before(async () => {
   await new Promise((done) => claude.listen(0, "127.0.0.1", done));
+  await new Promise((done) => slow.listen(0, "127.0.0.1", done));
   const stand_in = `http://127.0.0.1:${claude.address().port}`;
-  [withReader, withoutReader, withOpenAI] = await Promise.all([
-    start({ ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: stand_in }),
-    start({}),
-    start({ OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: `${stand_in}/v1` }),
-  ]);
+  const slow_in = `http://127.0.0.1:${slow.address().port}`;
+  [withReader, withoutReader, withOpenAI, withSmallQuota, withSlowModel] =
+    await Promise.all([
+      start({ ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: stand_in }),
+      start({}),
+      start({ OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: `${stand_in}/v1` }),
+      start({
+        OPENAI_API_KEY: "test-key",
+        OPENAI_BASE_URL: `${stand_in}/v1`,
+        MILESTONE_READER_CALLS: "2",
+      }),
+      start({
+        OPENAI_API_KEY: "test-key",
+        OPENAI_BASE_URL: `${slow_in}/v1`,
+        MILESTONE_READER_TIMEOUT_MS: "300",
+      }),
+    ]);
 });
 after(async () => {
   await Promise.all(children.map(stopService));
   claude.close();
+  slow.closeAllConnections();
+  slow.close();
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -107,11 +132,23 @@ const owner = signActorToken({
   title: "",
   permissions: [],
 });
-const suggest = (base, body) =>
+const tokenOf = (id) =>
+  signActorToken({
+    id,
+    email: `${id}@example.test`,
+    displayName: id,
+    role: "CONTRACT_OWNER",
+    organizationId: "B010",
+    roleChipOrganization: "B010",
+    partyId: null,
+    title: "",
+    permissions: [],
+  });
+const suggest = (base, body, token = owner) =>
   fetch(`${base}/contracts/milestone-suggestions`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${owner}`,
+      authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
@@ -220,6 +257,7 @@ test("suggests the contract's milestones, typed from the rule set, each with its
     ],
   );
   assert.equal(body.totalPercent, "100");
+  assert.equal(body.missingPercent, "0");
   assert.deepEqual(body.problems, []);
   // A relative deadline has no date: the drafter must give one.
   assert.deepEqual(body.milestones[0].problems, ["DUE_DATE_MISSING"]);
@@ -328,6 +366,80 @@ test("our own 4xx pass through the reader's filter unchanged", async () => {
   assert.equal((await res.json()).errors[0].code, "INVALID_OPTION");
 });
 
+test("answers 429 MILESTONE_READER_BUSY with Retry-After once a user has used up the calls, other users unaffected", async () => {
+  reply = message(ANSWER);
+  const busy = tokenOf("u-busy");
+  const body = { type: "GOODS_SUPPLY", pages: PAGES };
+  assert.equal((await suggest(withSmallQuota, body, busy)).status, 200);
+  assert.equal((await suggest(withSmallQuota, body, busy)).status, 200);
+  const third = await suggest(withSmallQuota, body, busy);
+  assert.equal(third.status, 429);
+  assert.match(third.headers.get("content-type"), /application\/problem\+json/);
+  const retryAfter = Number(third.headers.get("retry-after"));
+  assert.ok(
+    Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 600,
+  );
+  const problem = await third.json();
+  assert.equal(problem.code, "MILESTONE_READER_BUSY");
+  assert.equal(problem.status, 429);
+  // The limit is per user: a colleague still reads.
+  assert.equal(
+    (await suggest(withSmallQuota, body, tokenOf("u-colleague"))).status,
+    200,
+  );
+});
+
+test("a request refused before the model is called does not use up a call", async () => {
+  const careful = tokenOf("u-careful");
+  for (let i = 0; i < 3; i++) {
+    const res = await suggest(
+      withSmallQuota,
+      { type: "NOT_A_TYPE", pages: PAGES },
+      careful,
+    );
+    assert.equal(res.status, 422);
+  }
+  reply = message(ANSWER);
+  assert.equal(
+    (
+      await suggest(
+        withSmallQuota,
+        { type: "GOODS_SUPPLY", pages: PAGES },
+        careful,
+      )
+    ).status,
+    200,
+  );
+});
+
+test("gives up on a model that does not answer in time: 502 MILESTONE_READER_FAILED, not a hung request", async () => {
+  const started = Date.now();
+  const res = await suggest(withSlowModel, {
+    type: "GOODS_SUPPLY",
+    pages: PAGES,
+  });
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).code, "MILESTONE_READER_FAILED");
+  // 300 ms timeout, one retry with back-off: well under the SDK's ten-minute default.
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+});
+
+test("the quota counts a user's calls in a sliding window and says how long to wait", () => {
+  const quota = new ReaderQuota(2, 60_000);
+  quota.take("a", 0);
+  quota.take("a", 10_000);
+  assert.throws(
+    () => quota.take("a", 20_000),
+    (error) => error.getStatus() === 429 && error.retryAfter === 40,
+  );
+  quota.take("b", 20_000); // another user has their own count
+  quota.take("a", 60_000); // the first call has left the window
+  assert.throws(
+    () => quota.take("a", 60_001),
+    (error) => error.retryAfter === 10,
+  );
+});
+
 test("answers 503 MILESTONE_READER_UNAVAILABLE when the service has no Claude credentials", async () => {
   const res = await suggest(withoutReader, {
     type: "GOODS_SUPPLY",
@@ -424,7 +536,27 @@ test("flags what the model may have misread: invented quotes, foreign types, bad
     ],
   );
   assert.equal(result.totalPercent, "60");
+  // The server says what is missing, so the web does not subtract shares itself.
+  assert.equal(result.missingPercent, "40");
   assert.deepEqual(result.problems, ["TOTAL_NOT_100"]);
+});
+
+test("a deadline the calendar does not have is not a date: the drafter picks one", () => {
+  const result = checkSuggestions(
+    [proposed({ dueDate: "2027-02-31", quote: "đợt 2: thanh toán 40%" })],
+    { pages: PAGES, types: ["OTHER"], model: "m" },
+  );
+  assert.equal(result.milestones[0].dueDate, null);
+  assert.ok(result.milestones[0].problems.includes("DUE_DATE_MISSING"));
+});
+
+test("refuses a zero contract value with 400 before the model is called", async () => {
+  const res = await suggest(withOpenAI, {
+    type: "GOODS_SUPPLY",
+    valueVnd: "0",
+    pages: PAGES,
+  });
+  assert.equal(res.status, 400);
 });
 
 test("reads the contract's value and period, and checks the milestones against that period", () => {

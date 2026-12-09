@@ -4,6 +4,7 @@
  * add a milestone of a type the rule set scores or remove one. The list is renumbered 1..n in the
  * order sent; added milestones and removed ones of the workflow show the draft differs from it.
  */
+import { validIsoDate } from "@sc/nest-common";
 import { splitVnd } from "./money";
 import { fromCents, toCents } from "./schedule";
 
@@ -132,10 +133,14 @@ export function milestoneProblems(
   }
   if (total !== HUNDRED) problems.milestones = MILESTONE_CODES.SPLIT;
 
-  // BR-A04, in the order sent (the new numbering): ISO dates compare as strings.
+  // BR-A04, in the order sent (the new numbering): real calendar days, compared as strings.
   let previous = period.startDate;
   for (const edit of edits) {
-    if (edit.dueDate < previous || edit.dueDate > period.endDate) {
+    if (
+      !validIsoDate(edit.dueDate) ||
+      edit.dueDate < previous ||
+      edit.dueDate > period.endDate
+    ) {
       problems[field(edit, "dueDate")] = MILESTONE_CODES.DATES;
       continue;
     }

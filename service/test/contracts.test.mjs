@@ -540,6 +540,15 @@ test("PUT milestones: BR-A03 split, BR-A04 dates and a missing milestone are 422
     { field: "milestones.3.dueDate", code: "MILESTONE_DATES_INVALID" },
   ]);
 
+  // A day the calendar does not have, though it sorts inside the period as text.
+  const impossible = await put(
+    goodsEdits(data.milestones, { 4: { dueDate: "2027-02-30" } }),
+  );
+  assert.equal(impossible.status, 422);
+  assert.deepEqual((await impossible.json()).errors, [
+    { field: "milestones.3.dueDate", code: "MILESTONE_DATES_INVALID" },
+  ]);
+
   // Removing a milestone leaves the shares short of 100.
   const short = await put(goodsEdits(data.milestones).slice(0, 3));
   assert.equal(short.status, 422);
