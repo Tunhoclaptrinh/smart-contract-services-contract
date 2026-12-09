@@ -43,6 +43,8 @@ export const CODES = {
   SIGNER_ORDER_MISMATCH: "SIGNER_ORDER_MISMATCH",
   /** No buyer member holds a role the approval policy needs to approve the milestones. */
   APPROVAL_ROLE_MISSING: "APPROVAL_ROLE_MISSING",
+  /** BR-A07: the only people approving a milestone by role also carry it out. */
+  SELF_APPROVAL: "SELF_APPROVAL",
   /** Above 1 billion VND a contract is paid with two approvers (legal.ts). */
   APPROVAL_POLICY_TOO_WEAK: "APPROVAL_POLICY_TOO_WEAK",
   /** POST /templates with a code another template already has. */

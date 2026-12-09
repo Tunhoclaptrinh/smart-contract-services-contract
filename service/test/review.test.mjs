@@ -116,3 +116,33 @@ test("no approver is needed when the policy or every milestone waives approval",
   }));
   assert.deepEqual(reviewProblems(waived), {});
 });
+
+test("BR-A07 by role: the only approver of a milestone may not also carry it out", () => {
+  // One approver, the contract owner, who carries out milestone 1: they would approve it alone.
+  const single = { ...ready(), approvalPolicy: "SINGLE_BUYER_APPROVAL" };
+  single.members[0].role = "CONTRACT_OWNER";
+  assert.deepEqual(reviewProblems(single), { "milestones.0": "SELF_APPROVAL" });
+
+  // Another buyer member carries it out instead: the owner only approves.
+  single.members[0].duties = [];
+  single.members.push({
+    userId: "u-clerk",
+    party: "BUYER",
+    duties: [{ sequence: 1, duty: "EXECUTOR" }],
+  });
+  assert.deepEqual(reviewProblems(single), {});
+
+  // Two approving roles: the owner may carry it out, a second person approves it too.
+  const dual = { ...ready(), approvalPolicy: "DUAL_APPROVAL" };
+  dual.members[0].role = "CONTRACT_OWNER";
+  dual.members.push({
+    userId: "u-level2",
+    party: "BUYER",
+    role: "SECONDARY_APPROVER",
+    duties: [],
+  });
+  assert.deepEqual(reviewProblems(dual), {});
+  // Unless that second approver carries it out as well.
+  dual.members[2].duties = [{ sequence: 1, duty: "EXECUTOR" }];
+  assert.deepEqual(reviewProblems(dual), { "milestones.0": "SELF_APPROVAL" });
+});

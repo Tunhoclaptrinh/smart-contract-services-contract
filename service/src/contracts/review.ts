@@ -102,6 +102,24 @@ export function reviewProblems(
       !members.some((row) => row.party === "BUYER" && row.role === role),
   );
   if (missing.length) problems.members = CODES.APPROVAL_ROLE_MISSING;
+  // BR-A07 for the roles that approve: a person carrying out a milestone may hold one of them only
+  // when another role, held by someone else, approves it too. Under a one-person policy the
+  // contract owner carrying out a milestone would otherwise sign off their own work alone.
+  milestones.forEach((milestone, index) => {
+    const roles = approvalRolesOf(milestone, draft.approvalPolicy ?? "");
+    // A role nobody holds is said once, at `members`, before who holds the others matters.
+    if (!roles.length || missing.length) return;
+    const carries = (row: (typeof members)[number]) =>
+      row.duties.some(
+        (duty) =>
+          duty.sequence === milestone.sequence && duty.duty === "EXECUTOR",
+      );
+    const holders = members.filter(
+      (row) => row.party === "BUYER" && roles.includes(row.role ?? ""),
+    );
+    if (holders.some(carries) && !holders.some((row) => !carries(row)))
+      problems[`milestones.${index}`] ??= CODES.SELF_APPROVAL;
+  });
   Object.assign(
     problems,
     approvalPolicyProblems(

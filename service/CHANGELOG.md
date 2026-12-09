@@ -1,5 +1,9 @@
 # Changelog — contract
 
+## 2026-12-09
+
+- **fix(contract): no milestone approved only by the person carrying it out (BR-A07 by role)** — gửi rà soát trả 422 `SELF_APPROVAL` tại `milestones.{index}` khi mọi người giữ vai trò duyệt mốc đó cũng là người làm mốc (ví dụ chủ hợp đồng làm mốc dưới `SINGLE_BUYER_APPROVAL`); hết lỗi khi một vai trò duyệt khác do người khác giữ (`DUAL_APPROVAL` có người duyệt cấp 2) hoặc người khác bên mua làm mốc; còn thiếu vai trò thì chỉ báo `APPROVAL_ROLE_MISSING`
+
 ## 2026-12-08
 
 - Return organizationId in contract template create/list/update responses so company administrators can identify and manage their own templates; tenant filtering and server ownership checks stay enforced.
