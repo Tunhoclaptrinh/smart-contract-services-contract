@@ -13,6 +13,8 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
+import { ContractCommentsService } from "./contract-comments.service";
+import { ContractDeviationService } from "./contract-deviation.service";
 import { ContractsService } from "./contracts.service";
 import {
   ifMatchVersion,
@@ -36,7 +38,11 @@ import {
 @Controller("contracts")
 @UseInterceptors(ResourceVersionInterceptor)
 export class ContractsController {
-  constructor(private readonly contracts: ContractsService) {}
+  constructor(
+    private readonly contracts: ContractsService,
+    private readonly thread: ContractCommentsService,
+    private readonly deviations: ContractDeviationService,
+  ) {}
 
   @Post()
   @RequirePermission("contracts:draft-write")
@@ -113,7 +119,7 @@ export class ContractsController {
     @Param("id") id: string,
     @Body() body: ReviewDeviationDto,
   ) {
-    return this.contracts.reviewDeviation(actor, id, body);
+    return this.deviations.review(actor, id, body);
   }
 
   // Signing (TV3) forwards a member's token, so membership is the check, as for reading.
@@ -126,7 +132,7 @@ export class ContractsController {
   @Get(":id/comments")
   @RequirePermission("contracts:read")
   comments(@CurrentUser() actor: Actor, @Param("id") id: string) {
-    return this.contracts.comments(actor, id);
+    return this.thread.comments(actor, id);
   }
 
   @Post(":id/comments")
@@ -136,6 +142,6 @@ export class ContractsController {
     @Param("id") id: string,
     @Body() body: CommentDto,
   ) {
-    return this.contracts.comment(actor, id, body);
+    return this.thread.comment(actor, id, body);
   }
 }

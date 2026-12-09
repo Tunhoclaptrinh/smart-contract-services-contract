@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { TemplatesModule } from "../templates/templates.module";
 import { ContractsController } from "./contracts.controller";
+import { ContractCommentsService } from "./contract-comments.service";
+import { ContractDeviationService } from "./contract-deviation.service";
 import { ContractsService } from "./contracts.service";
 import { InternalSigningController } from "./internal-signing.controller";
 import { ResourceVersionInterceptor } from "./resource-version.interceptor";
@@ -25,6 +27,8 @@ import { SupplierLinkService } from "./supplier-link";
   ],
   providers: [
     ContractsService,
+    ContractCommentsService,
+    ContractDeviationService,
     SupplierLinkService,
     SigningKeyGuard,
     ResourceVersionInterceptor,
