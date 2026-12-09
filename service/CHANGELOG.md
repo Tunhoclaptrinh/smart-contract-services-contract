@@ -20,6 +20,8 @@ cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
 
+- Gửi rà soát và gửi ký kiểm thêm hai điều kiện để hợp đồng không kẹt khi thực hiện: có kế toán bên mua (`PAYER_MISSING`), và chứng từ của mỗi bên do người giữ vai được nộp thực hiện, cán bộ hợp đồng cho chứng từ bên mua, nhà cung cấp cho chứng từ của họ (`EVIDENCE_ROLE_MISSING`). Trước đây hợp đồng qua được bước soạn nhưng khi chạy thì không ai nộp được chứng từ bên mua hoặc lập được lệnh chi.
+
 - **refactor(contract): split the contract service** — luật kiểm bản nháp (hàm thuần) chuyển sang `contracts/draft-rules.ts` và có test riêng (`test/draft-rules.test.mjs`); bình luận chuyển sang `ContractCommentsService`, duyệt lệch chuẩn sang `ContractDeviationService` trong `ContractsModule`. `contracts.service.ts` từ 1.492 còn 1.183 dòng. Hành vi API không đổi.
 - **refactor(contract): feature modules, a version header and a filter for the contract reader** — `main.ts` chỉ còn module gốc; `StorageModule` (dùng chung), `TemplatesModule`, `ContractsModule` chia controller và service theo phần. `ResourceVersionInterceptor`: mọi phản hồi trả một hợp đồng có header `ETag`, `X-Resource-Version`; `PATCH /contracts/{id}` nhận `If-Match` (412 `IF_MATCH_MISMATCH` khi không khớp `version` gửi). `ReaderFailureFilter` thay khối `try/catch` trong controller gợi ý mốc: lỗi của mô hình thành 502 `MILESTONE_READER_FAILED` cùng định dạng problem+json. Hành vi API không đổi; test trong `service/test/contracts.test.mjs`, `service/test/suggestions.test.mjs`
 

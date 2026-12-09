@@ -33,11 +33,23 @@ const ready = () => ({
       party: "SUPPLIER",
       duties: [{ sequence: 2, duty: "EXECUTOR" }],
     },
+    {
+      userId: "u-finance",
+      party: "BUYER",
+      role: "FINANCE_APPROVER",
+      duties: [],
+    },
   ],
   signers: [
     { party: "BUYER", userId: "u-buyer" },
     { party: "SUPPLIER", userId: "u-seller" },
   ],
+});
+
+/** The draft without its finance approver, for the checks of the approving roles. */
+const withoutFinance = (draft) => ({
+  ...draft,
+  members: draft.members.filter((m) => m.userId !== "u-finance"),
 });
 
 test("a complete draft may be sent", () => {
@@ -86,7 +98,10 @@ test("BR-A07 and BR-A03 are checked again", () => {
 });
 
 test("each role of the approval policy is held by a buyer member", () => {
-  const dual = { ...ready(), approvalPolicy: "FINANCE_PLUS_OWNER" };
+  const dual = withoutFinance({
+    ...ready(),
+    approvalPolicy: "FINANCE_PLUS_OWNER",
+  });
   assert.deepEqual(reviewProblems(dual), { members: "APPROVAL_ROLE_MISSING" });
 
   dual.members[0].role = "CONTRACT_OWNER";
@@ -143,7 +158,7 @@ test("BR-A07 by role: the only approver of a milestone may not also carry it out
   });
   assert.deepEqual(reviewProblems(dual), {});
   // Unless that second approver carries it out as well.
-  dual.members[2].duties = [{ sequence: 1, duty: "EXECUTOR" }];
+  dual.members[3].duties = [{ sequence: 1, duty: "EXECUTOR" }];
   assert.deepEqual(reviewProblems(dual), { "milestones.0": "SELF_APPROVAL" });
 });
 
@@ -196,7 +211,7 @@ test("the approval tier of the value is checked when the draft is sent", () => {
 // The finance approver carrying out a milestone is fine while the owner approves it too;
 // once both approving roles carry it out, nobody else approves it.
 test("BR-A07 by role under FINANCE_PLUS_OWNER", () => {
-  const draft = singleOwner();
+  const draft = withoutFinance(singleOwner());
   draft.approvalPolicy = "FINANCE_PLUS_OWNER";
   draft.members[2].role = "FINANCE_APPROVER";
   assert.deepEqual(reviewProblems(draft), {});
@@ -213,7 +228,36 @@ test("self-approval on the second milestone is reported at milestones.1", () => 
 
 // The owner carries out stage 1 but nobody holds FINANCE_APPROVER: the missing role is said once.
 test("SELF_APPROVAL is not reported while an approving role is missing", () => {
-  const draft = { ...ready(), approvalPolicy: "FINANCE_PLUS_OWNER" };
+  const draft = withoutFinance({
+    ...ready(),
+    approvalPolicy: "FINANCE_PLUS_OWNER",
+  });
   draft.members[0].role = "CONTRACT_OWNER";
   assert.deepEqual(reviewProblems(draft), { members: "APPROVAL_ROLE_MISSING" });
+});
+
+test("a contract nobody on the buyer's side can pay is not sent (PAYER_MISSING)", () => {
+  const draft = ready();
+  draft.members = draft.members.filter((m) => m.role !== "FINANCE_APPROVER");
+  assert.deepEqual(reviewProblems(draft), { members: "PAYER_MISSING" });
+});
+
+test("documents are carried out by someone allowed to submit them (EVIDENCE_ROLE_MISSING)", () => {
+  const draft = ready();
+  draft.milestones[0].eventTypes = ["CONTRACT_SIGNED", "KICKOFF_CONFIRMED"];
+  draft.milestones[1].eventTypes = ["DELIVERY"];
+  // The buyer's executor holds no role: nobody may submit the kickoff at execution.
+  assert.deepEqual(reviewProblems(draft), {
+    "milestones.0": "EVIDENCE_ROLE_MISSING",
+  });
+  draft.members[0].role = "CONTRACT_OWNER";
+  assert.deepEqual(reviewProblems(draft), {
+    "milestones.0": "EVIDENCE_ROLE_MISSING",
+  });
+  draft.members[0].role = "LEGAL_REVIEWER";
+  assert.deepEqual(reviewProblems(draft), {});
+  // The signing is the evidence of CONTRACT_SIGNED: nobody needs to submit it.
+  draft.members[0].role = undefined;
+  draft.milestones[0].eventTypes = ["CONTRACT_SIGNED"];
+  assert.deepEqual(reviewProblems(draft), {});
 });
