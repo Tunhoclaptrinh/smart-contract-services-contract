@@ -1372,8 +1372,11 @@ paths:
         REQUEST_CHANGES IN_REVIEW → CHANGES_REQUESTED (supplier, `reason` required);
         CONFIRM records the caller's party for `version`, and IN_REVIEW → AGREED once both parties
         confirmed that version (BR-A08); CANCEL DRAFT|IN_REVIEW|CHANGES_REQUESTED|AGREED →
-        CANCELLED (buyer); LOCK AGREED → SIGNING, UNLOCK SIGNING → AGREED (compensation) and
-        ACTIVATE SIGNING → ACTIVE are called by the signing service (TV3).
+        CANCELLED (buyer); LOCK AGREED → SIGNING is forwarded by the signing service (TV3) with
+        the token of one of the contract's signers or of a buyer holding signing:cancel.
+        UNLOCK SIGNING → AGREED (compensation) and ACTIVATE SIGNING → ACTIVE are refused here
+        (403 SIGNING_ACTION_FORBIDDEN): only signing, which knows every signature is in, takes
+        them on POST /internal/signing/contracts/{id}/transitions.
         A transition keeps `version` (it changes the state, not the terms).
         Emits `contract.review_requested` on SUBMIT_REVIEW and `contract.agreed` on AGREED
         (by CONFIRM or SEND_TO_SIGN, not by UNLOCK) through the outbox.
