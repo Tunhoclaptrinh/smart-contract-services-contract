@@ -1,5 +1,9 @@
 # Changelog — contract
 
+## 2026-12-09
+
+- **fix(contract): no milestone approved only by the person carrying it out (BR-A07 by role)** — gửi rà soát trả 422 `SELF_APPROVAL` tại `milestones.{index}` khi mọi người giữ vai trò duyệt mốc đó cũng là người làm mốc (ví dụ chủ hợp đồng làm mốc dưới `SINGLE_BUYER_APPROVAL`); hết lỗi khi một vai trò duyệt khác do người khác giữ (`DUAL_APPROVAL` có người duyệt cấp 2) hoặc người khác bên mua làm mốc; còn thiếu vai trò thì chỉ báo `APPROVAL_ROLE_MISSING`
+
 ## 2026-12-08
 
 - Return organizationId in contract template create/list/update responses so company administrators can identify and manage their own templates; tenant filtering and server ownership checks stay enforced.
@@ -11,6 +15,9 @@ Thay đổi của service này; mới nhất ở trên. `CHANGELOG.md` ở gốc
 cha), không ghi vào đó để khỏi xung đột khi đồng bộ.
 
 ## Chưa phát hành
+
+- **refactor(contract): split the contract service** — luật kiểm bản nháp (hàm thuần) chuyển sang `contracts/draft-rules.ts` và có test riêng (`test/draft-rules.test.mjs`); bình luận chuyển sang `ContractCommentsService`, duyệt lệch chuẩn sang `ContractDeviationService` trong `ContractsModule`. `contracts.service.ts` từ 1.492 còn 1.183 dòng. Hành vi API không đổi.
+- **refactor(contract): feature modules, a version header and a filter for the contract reader** — `main.ts` chỉ còn module gốc; `StorageModule` (dùng chung), `TemplatesModule`, `ContractsModule` chia controller và service theo phần. `ResourceVersionInterceptor`: mọi phản hồi trả một hợp đồng có header `ETag`, `X-Resource-Version`; `PATCH /contracts/{id}` nhận `If-Match` (412 `IF_MATCH_MISMATCH` khi không khớp `version` gửi). `ReaderFailureFilter` thay khối `try/catch` trong controller gợi ý mốc: lỗi của mô hình thành 502 `MILESTONE_READER_FAILED` cùng định dạng problem+json. Hành vi API không đổi; test trong `service/test/contracts.test.mjs`, `service/test/suggestions.test.mjs`
 
 - **feat(contract): a company hides a shared contract template from its drafters** — `PUT /templates/{id}/hidden` `{ hidden }` (ORG_ADMIN): mẫu chung bị ẩn không còn trong `GET /templates` của người soạn công ty đó và không tạo được nháp (409 `CONTRACT_TEMPLATE_UNAVAILABLE`); công ty khác, nháp đã dùng không đổi, version giữ nguyên; danh sách quản trị trả `hidden: true`. Mẫu của chính công ty: 409 `TEMPLATE_NOT_SHARED` (ngừng dùng thay vì ẩn). Test trong `service/test/templates-admin.test.mjs`
 - **feat(contract): draft with a supplier that has no account yet** — `POST`/`PATCH /contracts` nhận `pendingSupplier` (`name`, `taxCode` 10 số hoặc 10-3) thay cho `supplierId`; `Contract`, `ContractSummary` trả `pendingSupplier`, `supplierId` có thể null. Chưa gắn công ty thì `SUBMIT_REVIEW`, `SEND_TO_SIGN` 422 `SUPPLIER_NOT_REGISTERED`; thiếu cả hai thì 422 `REQUIRED` ở `supplierId`. Nghe `organization.registered` của identity để gắn nháp cùng mã số thuế (`contracts/supplier-link.ts`, kiểm toán `LINK_SUPPLIER`). Test trong `service/test/supplier-link.test.mjs`, `service/test/contracts.test.mjs`

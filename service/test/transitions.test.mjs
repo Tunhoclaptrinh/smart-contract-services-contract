@@ -10,7 +10,7 @@ import {
 } from "../dist/contracts/transitions.js";
 
 // PHAN_TICH_THIET_KE.md §5.1, written out by hand so a change of the table is noticed; the
-// direct path to signing (SEND_TO_SIGN, REOPEN) follows CodeCash (agreed 2026-12-04, SERVICE.md).
+// direct path to signing (SEND_TO_SIGN, REOPEN) (agreed 2026-12-04, SERVICE.md).
 const ALLOWED = new Set([
   "DRAFT SEND_TO_SIGN",
   "CHANGES_REQUESTED SEND_TO_SIGN",
@@ -56,4 +56,26 @@ test("the actions open from a state, and who takes them", () => {
   ]);
   assert.equal(TRANSITIONS.REQUEST_CHANGES.by, "SUPPLIER");
   assert.equal(TRANSITIONS.LOCK.by, "SIGNING");
+});
+
+// PHAN_TICH_THIET_KE.md §5.1, written out by hand: where each action leads and who takes it.
+// CONFIRM reaches AGREED once both parties confirmed (BR-A08).
+const MOVES = {
+  SEND_TO_SIGN: { to: "AGREED", by: "BUYER" },
+  REOPEN: { to: "DRAFT", by: "BUYER" },
+  SUBMIT_REVIEW: { to: "IN_REVIEW", by: "BUYER" },
+  REQUEST_CHANGES: { to: "CHANGES_REQUESTED", by: "SUPPLIER" },
+  CONFIRM: { to: "AGREED", by: "MEMBER" },
+  CANCEL: { to: "CANCELLED", by: "BUYER" },
+  LOCK: { to: "SIGNING", by: "SIGNING" },
+  UNLOCK: { to: "AGREED", by: "SIGNING" },
+  ACTIVATE: { to: "ACTIVE", by: "SIGNING" },
+};
+
+test("each action reaches the state and is taken by the actor of the design table", () => {
+  assert.deepEqual(Object.keys(TRANSITIONS).sort(), [...ACTIONS].sort());
+  for (const action of ACTIONS) {
+    const { to, by } = TRANSITIONS[action];
+    assert.deepEqual({ to, by }, MOVES[action], action);
+  }
 });

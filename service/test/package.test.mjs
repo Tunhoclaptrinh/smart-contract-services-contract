@@ -2,7 +2,7 @@
 // renamed to the package, approval roles by policy, penalty copied down, members split by duty.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toPackageTerms } from "../dist/contracts/package.js";
+import { approvalRolesOf, toPackageTerms } from "../dist/contracts/package.js";
 
 const milestone = (sequence, paymentPercent, plannedVnd, more = {}) => ({
   sequence,
@@ -115,7 +115,7 @@ test("the contract's late penalty is copied to every milestone, with its own fla
   assert.equal(second.latePenalty, false);
 });
 
-test("each milestone carries the terms the engine evaluates, derived as CodeCash does", () => {
+test("each milestone carries the terms the engine evaluates, derived from the contract", () => {
   const rows = (approvalPolicy) =>
     toPackageTerms(
       row({
@@ -168,6 +168,21 @@ test("approval roles follow the policy; a milestone without approval has none", 
     "FINANCE_APPROVER",
   ]);
   assert.deepEqual(roles("AUTO_IF_ALL_CONDITIONS")[0], []);
+});
+
+// Pins current behaviour: a policy the table does not know gives no approval roles, like an
+// automatic one (APPROVAL_ROLES ?? []); the draft's own checks refuse such a policy before here.
+test("an unknown approval policy yields no approval roles", () => {
+  assert.deepEqual(
+    toPackageTerms(row({ approvalPolicy: "TRIPLE_APPROVAL" })).milestones.map(
+      (m) => m.approvalRoles,
+    ),
+    [[], []],
+  );
+  assert.deepEqual(
+    approvalRolesOf({ type: "DELIVERY" }, "TRIPLE_APPROVAL"),
+    [],
+  );
 });
 
 test("members: one entry per duty, documents on the executor, no duty is REPRESENTATIVE", () => {

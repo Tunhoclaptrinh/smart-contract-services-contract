@@ -189,20 +189,79 @@ test("organization.registered links the open drafts with that tax code, once", a
   );
 });
 
+/** Whether the consumer handled `event` to the end: it is marked processed only after its handler returned. */
+const processed = async (event) =>
+  (await repo.list("processed-messages")).some(
+    (m) => m.id === `contract.organizations:${event.id}`,
+  );
+
+// MemoryBus swallows a handler that throws, so each refusal is checked to be handled cleanly.
 test("a company is never linked as its own supplier, nor from another source", async () => {
   const created = await contracts.create(owner, input());
-  await bus.publish(
-    registered({ organizationId: "B010", name: "Nova", taxCode: "0312345678" }),
+  assert.deepEqual(
+    await links.link({
+      organizationId: "B010",
+      name: "Nova",
+      taxCode: "0312345678",
+    }),
+    [],
   );
-  await bus.publish(
-    registered(
-      { organizationId: "org-x", name: "X", taxCode: "0312345678" },
-      "contract",
-    ),
+  const own = registered({
+    organizationId: "B010",
+    name: "Nova",
+    taxCode: "0312345678",
+  });
+  const foreign = registered(
+    { organizationId: "org-x", name: "X", taxCode: "0312345678" },
+    "contract",
   );
+  await bus.publish(own);
+  await bus.publish(foreign);
+  assert.equal(await processed(own), true);
+  assert.equal(await processed(foreign), true);
   assert.deepEqual(
     await links.link({ organizationId: "org-y", name: "Y", taxCode: null }),
     [],
   );
+  assert.equal((await contracts.get(owner, created.id)).supplierId, null);
+});
+
+// Only DRAFT and CHANGES_REQUESTED may still change their supplier.
+test("a cancelled draft waiting for a supplier is not linked", async () => {
+  const created = await contracts.create(owner, input());
+  const cancelled = await contracts.transition(owner, created.id, {
+    action: "CANCEL",
+    version: 1,
+  });
+  assert.equal(cancelled.state, "CANCELLED");
+  assert.deepEqual(
+    await links.link({
+      organizationId: "org-anphat",
+      name: "An Phát",
+      taxCode: "0312345678",
+    }),
+    [],
+  );
+  const after = await contracts.get(owner, created.id);
+  assert.equal(after.supplierId, null);
+  assert.deepEqual(after.pendingSupplier, pending);
+});
+
+// registeredData needs the company's name: an event without one is consumed and ignored.
+test("an organization.registered event without a name is ignored", async () => {
+  const created = await contracts.create(owner, input());
+  const event = newEvent({
+    type: ORGANIZATION_REGISTERED,
+    source: "identity",
+    subject: { resource: "organizations", id: "org-anphat" },
+    organizationId: "org-anphat",
+    data: {
+      kind: "SUPPLIER",
+      organizationId: "org-anphat",
+      taxCode: "0312345678",
+    },
+  });
+  await bus.publish(event);
+  assert.equal(await processed(event), true);
   assert.equal((await contracts.get(owner, created.id)).supplierId, null);
 });

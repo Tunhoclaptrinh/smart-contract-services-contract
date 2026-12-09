@@ -186,17 +186,45 @@ test("a milestone is added from its type and one removed; numbers follow the ord
     defaults,
   );
   assert.deepEqual(again.removed, []);
-  assert.equal(
+});
+
+const added = (count, paymentPercent) =>
+  Array.from({ length: count }, () => ({
+    type: "INSTALLATION",
+    paymentPercent,
+    dueDate: "2026-06-01",
+  }));
+
+// MAX_MILESTONES is 8: eight shares of 12.50 total 100 and pass, a ninth is refused as a whole.
+test("eight milestones are accepted, a ninth is refused", () => {
+  assert.deepEqual(milestoneProblems(current, added(8, "12.50"), period), {});
+  assert.deepEqual(milestoneProblems(current, added(9, "10"), period), {
+    milestones: "MILESTONE_EDIT_INVALID",
+  });
+});
+
+// The total is still 100.00, so only the negative share itself is refused.
+test("BR-A03: a negative share is refused on its field", () => {
+  assert.deepEqual(
     milestoneProblems(
       current,
-      Array.from({ length: 9 }, () => ({
-        type: "INSTALLATION",
-        paymentPercent: "10",
-        dueDate: "2026-06-01",
-      })),
+      [edit(1, "-5", "2026-02-01"), edit(2, "105", "2026-09-01")],
       period,
-    ).milestones,
-    "MILESTONE_EDIT_INVALID",
+    ),
+    { "milestones.0.paymentPercent": "PAYMENT_SPLIT_INVALID" },
+  );
+});
+
+// 66.67% of 100 VND is 66.67: rounded down to 66, the last milestone takes the remaining 34.
+test("BR-A03: recomputed amounts round down", () => {
+  const result = applyMilestoneEdits(
+    current,
+    [edit(1, "66.67", "2026-03-01"), edit(2, "33.33", "2026-09-01")],
+    "100",
+  ).milestones;
+  assert.deepEqual(
+    result.map((row) => row.plannedVnd),
+    ["66", "34"],
   );
 });
 

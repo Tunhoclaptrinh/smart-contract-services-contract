@@ -10,7 +10,10 @@ info:
     (`packages/contracts/schemas/money-vnd.v1.json`, e.g. "1000000000"), never a float or
     millions. Every success body is wrapped as `{ success: true, data, requestId }`; every error is RFC 9457 `application/problem+json` with a
     business `code`. A contract the caller is not a member of, or a supplier's view of a contract
-    not yet sent for review, answers 404 so its existence is not revealed (BR-A01).
+    not yet sent for review, answers 404 so its existence is not revealed (BR-A01). A `/contracts`
+    response that returns one contract also carries its version in `ETag: W/"<id>:<version>"` and
+    `X-Resource-Version`; send that version back on PATCH and transitions (409 VERSION_CONFLICT
+    when it is old).
 servers:
   - url: http://127.0.0.1:3000/api/v1
     description: through the gateway
@@ -965,7 +968,7 @@ paths:
       summary: Contracts the caller is a member of
       description: >
         Only contracts the caller is a member of; a supplier sees a contract once it has been sent
-        for review (BR-A01). The shared list query of the chassis (`runList`, as the CodeCash list):
+        for review (BR-A01). The shared list query of the chassis (`runList`):
         `filters` is JSON, a field to the values accepted (`{"type":["SERVICES"],"yourTurn":[true]}`;
         fields contract, buyer, supplier, type, policy, status, yourTurn); `facets` counts the
         caller's contracts per value of buyer, supplier, type, policy, status and yourTurn. `status`
@@ -1073,9 +1076,8 @@ paths:
       tags: [contracts]
       summary: The typeset sample of a draft as a PDF (buyer side, `contracts:draft-write`)
       description: >
-        For the preview beside the drafting form, as CodeCash `POST /contract-samples`: the same
-        texts and layout (Nghị định 30/2020/NĐ-CP), drawn with pdfkit instead of DOCX and
-        LibreOffice. Every field is optional; what is missing shows a placeholder. Without
+        For the preview beside the drafting form: the sample texts laid out per Nghị định
+        30/2020/NĐ-CP, drawn with pdfkit. Every field is optional; what is missing shows a placeholder. Without
         `milestones` the milestones are cut from the type's milestone template (`workflowId`, else
         the default), as a new draft would get them. Nothing is stored.
       requestBody:
@@ -1169,6 +1171,13 @@ paths:
         Allowed in DRAFT and CHANGES_REQUESTED. `version` must be the version the caller read.
         Every accepted edit raises `version` and voids the confirmations given so far (BR-A08).
         Changing `type`, `startDate` or `endDate` cuts the milestones again from the workflow.
+        An optional `If-Match` (the `ETag` a previous response gave) must name the same contract
+        and the `version` sent, else 412 IF_MATCH_MISMATCH before anything is written.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string, example: 'W/"B010-2026-0001:3"' }
       requestBody:
         required: true
         content:
@@ -1179,6 +1188,11 @@ paths:
                 - required: [version]
       responses:
         "200": { $ref: "#/components/responses/Contract" }
+        "412":
+          {
+            $ref: "#/components/responses/Problem",
+            description: "IF_MATCH_MISMATCH (the ETag names another contract or another version than the body)",
+          }
         "400": { $ref: "#/components/responses/Invalid" }
         "404": { $ref: "#/components/responses/Problem" }
         "409":
@@ -1346,8 +1360,7 @@ paths:
         and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
         CONFIRM records it; 422 DEVIATION_APPROVAL_REQUIRED at `deviationApproval` when a term
         is beyond the buyer's playbook fallback and no legal reviewer approved it (POST
-        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round, as
-        CodeCash; the supplier sees the contract and signs or refuses at
+        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round; the supplier sees the contract and signs or refuses at
         their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
         hidden from the supplier again);
         SUBMIT_REVIEW DRAFT|CHANGES_REQUESTED → IN_REVIEW (buyer; checks BR-A03…A07);
@@ -1392,7 +1405,7 @@ paths:
         "422":
           {
             $ref: "#/components/responses/Problem",
-            description: "APPROVAL_POLICY_TOO_WEAK (on SUBMIT_REVIEW and SEND_TO_SIGN: a policy the value's approval tier does not allow), PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), REASON_REQUIRED",
+            description: "APPROVAL_POLICY_TOO_WEAK (on SUBMIT_REVIEW and SEND_TO_SIGN: a policy the value's approval tier does not allow), PAYMENT_SPLIT_INVALID, MILESTONE_DATES_INVALID, EXECUTOR_MISSING, EVENT_WRONG_SIDE, SOD_CONFLICT, SIGNER_COUNT, INVALID_SIGNER (checked again on SUBMIT_REVIEW; a signer must be a member of their party), SIGNER_ORDER_MISMATCH (on SUBMIT_REVIEW: the signers follow the template's signing order, one per role, of its party, and of its role when the member's role is known), APPROVAL_ROLE_MISSING (on SUBMIT_REVIEW, at `members`: a role the approval policy needs to approve the milestones, CONTRACT_OWNER, SECONDARY_APPROVER or FINANCE_APPROVER, that no buyer member holds; none needed under AUTO_IF_ALL_CONDITIONS or when every milestone waives approval), SELF_APPROVAL (on SUBMIT_REVIEW, at `milestones.{index}`: everyone holding a role that approves the milestone also carries it out, e.g. the contract owner carrying out a milestone under SINGLE_BUYER_APPROVAL; another role held by someone else, or another executor, clears it), REASON_REQUIRED",
           }
   /contracts/{id}/package:
     parameters:

@@ -1,7 +1,6 @@
 /**
- * The typeset sample of a draft, as a PDF: the document CodeCash showed beside the drafting form
- * (`apps/engine/sample_contract.py`, converted there from DOCX by LibreOffice). Same texts
- * (`assets/sample/sample-{vi,en}.json`, copied from CodeCash with money in whole VND), same layout:
+ * The typeset sample of a draft, as a PDF, shown beside the drafting form. Texts from
+ * `assets/sample/sample-{vi,en}.json` (money in whole VND); layout:
  * Nghị định 30/2020/NĐ-CP, A4 portrait, margins 20 mm top and bottom, 30 mm left, 15 mm right,
  * a Times face at 13 pt, justified paragraphs with a 1 cm first-line indent and 1.15 line spacing,
  * the national header and motto, the summary rule, the terms table, thirteen articles with the
@@ -137,15 +136,15 @@ const labelsOf = (language: string): Labels => {
   return structuredClone(labelCache.get(language)!);
 };
 
-/** The names CodeCash gives each Data Pack milestone type ("SIGNING" → "Ký hợp đồng"). */
+/** The names of each Data Pack milestone type ("SIGNING" → "Ký hợp đồng"). */
 export const milestoneTypeNames = (language: "vi" | "en" = "vi") =>
   labelsOf(language).milestoneTypes;
 
-/** The names CodeCash gives each business document ("ACCEPTANCE" → "Biên bản nghiệm thu"). */
+/** The names of each business document ("ACCEPTANCE" → "Biên bản nghiệm thu"). */
 export const evidenceTypeNames = (language: "vi" | "en" = "vi") =>
   labelsOf(language).eventTypes;
 
-/** "{name}" fields of a label, as CodeCash's `str.format`. */
+/** "{name}" fields of a label, filled like Python's `str.format`. */
 const fill = (text: string, values: Record<string, unknown>) =>
   text.replace(/\{(\w+)\}/g, (whole, key: string) =>
     key in values ? String(values[key]) : whole,
@@ -426,7 +425,7 @@ export function renderSamplePdf(input: SampleInput): Promise<Buffer> {
 
   w.para(header.nation, { ...center, face: "bold", size: 12, after: 0 });
   w.para(header.motto, { ...center, face: "bold", after: 0 });
-  // As long as the motto: the paragraph border between the CodeCash indents.
+  // As long as the motto: the paragraph border between the indents.
   w.rule(w.width - 2 * (language === "vi" ? 2600 : 1800) * TWIP);
   w.para(header.title, {
     ...center,

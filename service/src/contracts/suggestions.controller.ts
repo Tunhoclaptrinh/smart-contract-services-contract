@@ -1,11 +1,10 @@
 import {
-  BadGatewayException,
   Body,
   Controller,
   HttpCode,
-  Logger,
   Post,
   ServiceUnavailableException,
+  UseFilters,
 } from "@nestjs/common";
 import { CurrentUser, RequirePermission, type Actor } from "@sc/nest-common";
 import { CatalogService } from "../templates/catalog";
@@ -17,11 +16,11 @@ import {
   type TypeChoice,
 } from "./milestone-reader";
 import { MilestoneSuggestionsDto } from "./suggestions.dto";
+import { ReaderFailureFilter } from "./reader-failure.filter";
 
 /** No key for a model (OpenAI or Claude): the drafter types the milestones. */
 export const READER_UNAVAILABLE = "MILESTONE_READER_UNAVAILABLE";
-/** The model declined, ran out of room or answered something unreadable. */
-export const READER_FAILED = "MILESTONE_READER_FAILED";
+export { READER_FAILED } from "./reader-failure.filter";
 
 /**
  * POST /contracts/milestone-suggestions: the terms and payment milestones a model (OpenAI or
@@ -32,9 +31,8 @@ export const READER_FAILED = "MILESTONE_READER_FAILED";
  * checks every suggestion and saves the milestones as usual (PUT /contracts/{id}/milestones).
  */
 @Controller("contracts")
+@UseFilters(ReaderFailureFilter)
 export class SuggestionsController {
-  private readonly log = new Logger(SuggestionsController.name);
-
   constructor(private readonly catalog: CatalogService) {}
 
   @Post("milestone-suggestions")
@@ -90,40 +88,35 @@ export class SuggestionsController {
       for (const kind of active)
         for (const type of allowed(kind.ruleSetId))
           types.get(type)?.contractTypes?.push(String(kind.code));
-    let proposal;
-    try {
-      proposal = await proposeMilestones({
-        pages: body.pages,
-        types: [...types.values()],
-        contractTypes: active.map((row) => ({
-          code: String(row.code),
-          name: String(row.name),
-          description: String(row.description ?? ""),
-        })),
-        groups: picked
-          ? // The drafter's type types the milestones; the type read is only compared with it.
-            [
-              {
-                contractTypes: active.map((row) => String(row.code)),
-                types: allowed(picked.ruleSetId),
-              },
-            ]
-          : // Each rule set with the types using it, so a milestone always fits the type read;
-            // a contract no type fits may use any milestone type.
-            [
-              ...sets.map((id) => ({
-                contractTypes: active
-                  .filter((row) => String(row.ruleSetId) === id)
-                  .map((row) => String(row.code)),
-                types: allowed(id),
-              })),
-              { contractTypes: null, types: [...types.keys()] },
-            ],
-      });
-    } catch (error) {
-      this.log.warn(`milestone reader failed: ${String(error)}`);
-      throw new BadGatewayException(READER_FAILED);
-    }
+    // A failure of the model call is the filter's business (502 MILESTONE_READER_FAILED).
+    const proposal = await proposeMilestones({
+      pages: body.pages,
+      types: [...types.values()],
+      contractTypes: active.map((row) => ({
+        code: String(row.code),
+        name: String(row.name),
+        description: String(row.description ?? ""),
+      })),
+      groups: picked
+        ? // The drafter's type types the milestones; the type read is only compared with it.
+          [
+            {
+              contractTypes: active.map((row) => String(row.code)),
+              types: allowed(picked.ruleSetId),
+            },
+          ]
+        : // Each rule set with the types using it, so a milestone always fits the type read;
+          // a contract no type fits may use any milestone type.
+          [
+            ...sets.map((id) => ({
+              contractTypes: active
+                .filter((row) => String(row.ruleSetId) === id)
+                .map((row) => String(row.code)),
+              types: allowed(id),
+            })),
+            { contractTypes: null, types: [...types.keys()] },
+          ],
+    });
     // The milestones are typed from the picked type's rule set, else from the type read.
     const read = active.find((row) => row.code === proposal.terms.contractType);
     const kind = picked ?? read;

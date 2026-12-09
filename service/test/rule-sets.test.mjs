@@ -120,7 +120,7 @@ test("an older contract uses its selected custom template release rather than th
   });
 });
 
-test("new contracts and frozen template snapshots do not follow a later template release", async () => {
+test("an agreed contract keeps its rule release when its type moves to a new one; a new draft follows the type", async () => {
   const created = await contracts.create(owner, input());
   await agree(created.id);
   // The type names its release now (`contract-types`); a new draft follows it, a frozen one not.

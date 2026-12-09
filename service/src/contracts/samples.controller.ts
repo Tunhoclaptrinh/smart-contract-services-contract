@@ -15,7 +15,7 @@ interface PdfResponse {
 
 /**
  * POST /contracts/samples: the typeset sample of a draft as a PDF, for the preview beside the
- * drafting form (CodeCash `POST /contract-samples`). It renders what it is given, so an unfinished
+ * drafting form. It renders what it is given, so an unfinished
  * draft shows placeholders; nothing is stored. Milestones come from the draft when it has them,
  * else they are cut from the type's milestone template as a new draft would be.
  */

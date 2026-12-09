@@ -20,7 +20,7 @@ import {
 
 /** A percent with at most two decimals ("0.10", "8"). */
 const PERCENT = /^\d{1,3}(?:[.,]\d{1,2})?$/;
-/** Who signs, in order: one to four roles separated by ";" (as the seed and CodeCash store it). */
+/** Who signs, in order: one to four roles separated by ";" (as the seed stores it). */
 export const SIGNER_ROLES =
   /^(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)(;(CONTRACT_OWNER|FINANCE_APPROVER|SECONDARY_APPROVER|LEGAL_REVIEWER|SUPPLIER)){0,3}$/;
 const RULE_SET = /^[A-Za-z][A-Za-z0-9_-]{0,59}$/;
