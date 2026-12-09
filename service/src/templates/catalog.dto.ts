@@ -19,6 +19,7 @@ import {
 import { Transform, Type } from "class-transformer";
 import { APPROVAL_POLICIES } from "../contracts/dto";
 import { STANDARD_FIELD_NAMES } from "../contracts/standards";
+import { MAX_MILESTONES } from "../contracts/milestones";
 
 /**
  * On an edit, a field left out is kept; one sent must hold a value. `@IsOptional()` lets `null`
@@ -194,7 +195,7 @@ export class ListMilestoneTypesDto {
 
 /** One stage of a workflow: becomes one milestone of a draft cut from it. */
 export class StageDto {
-  @IsInt() @Min(1) @Max(20) sequence!: number;
+  @IsInt() @Min(1) @Max(MAX_MILESTONES) sequence!: number;
   @IsString() @Matches(TYPE_CODE) type!: string;
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(250) name!: string;
   @IsString() @Matches(PERCENT) paymentPercent!: string;
@@ -217,7 +218,8 @@ export class CreateWorkflowDto {
   @IsString() @Matches(TYPE_CODE) contractType!: string;
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(20)
+  // A draft holds at most this many milestones, so a workflow cuts no more stages.
+  @ArrayMaxSize(MAX_MILESTONES)
   @ValidateNested({ each: true })
   @Type(() => StageDto)
   stages!: StageDto[];
@@ -238,7 +240,8 @@ export class UpdateWorkflowDto {
   @SentNotNull()
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(20)
+  // A draft holds at most this many milestones, so a workflow cuts no more stages.
+  @ArrayMaxSize(MAX_MILESTONES)
   @ValidateNested({ each: true })
   @Type(() => StageDto)
   stages?: StageDto[];

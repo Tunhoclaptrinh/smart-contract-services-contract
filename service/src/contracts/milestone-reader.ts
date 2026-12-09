@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { validIsoDate } from "@sc/nest-common";
 import { CUSTOM_MILESTONE, MAX_MILESTONES } from "./milestones";
 import { readerTimeout } from "./reader-limits";
 
@@ -147,6 +148,8 @@ export interface Suggestions {
   terms: ReadTerms;
   milestones: Suggestion[];
   totalPercent: string;
+  /** What the shares lack of 100% ("0" when they reach or pass it), so the web does no sums. */
+  missingPercent: string;
   problems: ReadProblem[];
   model: string;
 }
@@ -164,7 +167,6 @@ const provider = (): Provider | null =>
       ? "anthropic"
       : null;
 const DECIMAL = /^\d{1,3}(?:[.,]\d{1,2})?$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Every term the model answers, in the order the schema asks for them: the model writes the keys
  * in that order, so each sentence comes before the values read from it.
@@ -575,12 +577,8 @@ export function checkSuggestions(
       (amount && valueVnd ? shareOf(amount, valueVnd) : "");
     const percentOk = DECIMAL.test(percent) && hundredths(percent) <= 10000;
     if (!percentOk) problems.push("PERCENT_INVALID");
-    const dueDate =
-      m.dueDate &&
-      ISO_DATE.test(m.dueDate) &&
-      !Number.isNaN(Date.parse(m.dueDate))
-        ? m.dueDate
-        : null;
+    // A real calendar day only: Date.parse would take "2027-02-31" as 3 March.
+    const dueDate = validIsoDate(m.dueDate) ? m.dueDate : null;
     if (!dueDate) problems.push("DUE_DATE_MISSING");
     else if (
       (startDate && dueDate < startDate) ||
@@ -615,6 +613,7 @@ export function checkSuggestions(
     terms,
     milestones,
     totalPercent: percentText(total),
+    missingPercent: percentText(Math.max(0, 10000 - total)),
     problems,
     model: context.model,
   };
@@ -658,13 +657,14 @@ const digitsOf = (value: string | null | undefined) => {
 /** The share an amount is of the value, rounded to hundredths of a percent. */
 const shareOf = (amount: string, value: string) => {
   const total = BigInt(value);
+  // No value to take a share of: the drafter types the share instead.
+  if (total <= 0n) return "";
   return percentText(Number((BigInt(amount) * 20000n + total) / (2n * total)));
 };
 
 const validDate = (value: string | null) =>
-  value && ISO_DATE.test(value) && !Number.isNaN(Date.parse(value))
-    ? value
-    : null;
+  // A real calendar day: Date.parse would take "2026-02-30" as 2 March.
+  validIsoDate(value) ? value : null;
 const foundQuote = (quote: string | null, text: string) => {
   const trimmed = quote?.trim();
   return trimmed && text.includes(flat(trimmed)) ? trimmed : null;

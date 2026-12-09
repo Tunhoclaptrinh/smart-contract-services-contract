@@ -257,6 +257,7 @@ test("suggests the contract's milestones, typed from the rule set, each with its
     ],
   );
   assert.equal(body.totalPercent, "100");
+  assert.equal(body.missingPercent, "0");
   assert.deepEqual(body.problems, []);
   // A relative deadline has no date: the drafter must give one.
   assert.deepEqual(body.milestones[0].problems, ["DUE_DATE_MISSING"]);
@@ -535,7 +536,27 @@ test("flags what the model may have misread: invented quotes, foreign types, bad
     ],
   );
   assert.equal(result.totalPercent, "60");
+  // The server says what is missing, so the web does not subtract shares itself.
+  assert.equal(result.missingPercent, "40");
   assert.deepEqual(result.problems, ["TOTAL_NOT_100"]);
+});
+
+test("a deadline the calendar does not have is not a date: the drafter picks one", () => {
+  const result = checkSuggestions(
+    [proposed({ dueDate: "2027-02-31", quote: "đợt 2: thanh toán 40%" })],
+    { pages: PAGES, types: ["OTHER"], model: "m" },
+  );
+  assert.equal(result.milestones[0].dueDate, null);
+  assert.ok(result.milestones[0].problems.includes("DUE_DATE_MISSING"));
+});
+
+test("refuses a zero contract value with 400 before the model is called", async () => {
+  const res = await suggest(withOpenAI, {
+    type: "GOODS_SUPPLY",
+    valueVnd: "0",
+    pages: PAGES,
+  });
+  assert.equal(res.status, 400);
 });
 
 test("reads the contract's value and period, and checks the milestones against that period", () => {

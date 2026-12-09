@@ -31,7 +31,12 @@ export class PageTextDto {
  */
 export class MilestoneSuggestionsDto {
   @IsOptional() @IsString() @Matches(CONTRACT_TYPE_CODE) type?: string;
-  @IsOptional() @IsString() @Matches(VND_PATTERN) valueVnd?: string;
+  /** A positive amount: a share of nothing cannot be worked out (400, not a reader failure). */
+  @IsOptional()
+  @IsString()
+  @Matches(VND_PATTERN)
+  @Matches(/^[1-9]/)
+  valueVnd?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) startDate?: string;
   @IsOptional() @IsString() @Matches(ISO_DATE) endDate?: string;
 
