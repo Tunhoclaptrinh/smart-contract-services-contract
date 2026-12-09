@@ -168,7 +168,7 @@ test("template backfill is idempotent and preserves explicitly configured releas
   );
   assert.equal(service.ruleSetId, "R_SERVICE_STD");
   assert.equal(service.ruleSetVersion, "1.0.0");
-  assert.equal((await repo.list("contract-templates")).length, 4);
+  assert.equal((await repo.list("contract-templates")).length, 5);
 });
 
 test("missing legacy supplier names produce a repairable error instead of an organization-code name", async () => {

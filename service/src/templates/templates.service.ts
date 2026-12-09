@@ -81,8 +81,11 @@ export class TemplatesService {
     const stamp = { version: 1, createdAt: now, updatedAt: now };
     const templates = await this.repo.list(CONTRACT_TEMPLATES);
     // Seeded once; templates written before money was whole VND move to it.
+    const customMissing =
+      templates.length > 0 && !templates.some((row) => row.id === "CUSTOM");
     if (
       !templates.length ||
+      customMissing ||
       templates.some(
         (row) =>
           upgradeTemplateMoney(structuredClone(row)) ||
@@ -93,6 +96,10 @@ export class TemplatesService {
         if (!items.length)
           for (const template of contractTemplateSeeds())
             items.push({ ...template, ...stamp });
+        // A database seeded before the free-order template existed gets it once.
+        if (!items.some((row) => row.id === "CUSTOM"))
+          for (const template of contractTemplateSeeds())
+            if (template.id === "CUSTOM") items.push({ ...template, ...stamp });
         items.forEach(upgradeTemplateMoney);
         items.forEach(upgradeTemplateRuleSet);
       });

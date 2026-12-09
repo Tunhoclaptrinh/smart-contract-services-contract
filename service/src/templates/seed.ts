@@ -73,6 +73,8 @@ export const contractTemplateSeeds = () =>
     ["BUYER_FIRST", "Bên mua ký trước", "CONTRACT_OWNER;SUPPLIER"],
     ["SUPPLIER_FIRST", "Nhà cung cấp ký trước", "SUPPLIER;CONTRACT_OWNER"],
     ["THREE_PARTY", "Ba người ký", "SUPPLIER;FINANCE_APPROVER;CONTRACT_OWNER"],
+    // No fixed signing order: the drafter picks the signers and their turns in step 3.
+    ["CUSTOM", "Tuỳ chỉnh (tự chọn người ký)", ""],
   ].map(([id, name, signerRoles]) => ({
     ...TEMPLATE_DEFAULTS,
     id,
