@@ -1,4 +1,4 @@
-// The draft sample PDF (TV2): POST /contracts/samples, as CodeCash POST /contract-samples.
+// The draft sample PDF (TV2): POST /contracts/samples.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

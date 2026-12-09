@@ -74,7 +74,7 @@ export function reviewProblems(
   });
 
   // The template fixes who signs and in which order: one signer per role, of that role's party,
-  // and of that role when the member's role is known (the template's signing order, CodeCash).
+  // and of that role when the member's role is known (the template's signing order).
   const roles = draft.signerRoles ? draft.signerRoles.split(";") : [];
   if (roles.length) {
     if (signers.length !== roles.length)

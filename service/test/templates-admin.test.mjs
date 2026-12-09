@@ -1,4 +1,4 @@
-// POST and PATCH /templates over HTTP (template administration, CodeCash admin-contract-templates).
+// POST and PATCH /templates over HTTP (template administration).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

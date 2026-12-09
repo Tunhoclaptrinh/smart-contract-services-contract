@@ -1536,7 +1536,7 @@ test("PATCH refuses a file that is not PDF or DOCX, and too many appendices", as
   assert.equal(tooMany.status, 400);
 });
 
-test("PATCH switches the template of a draft, as CodeCash let the drafter, and copies it again", async () => {
+test("PATCH switches the template of a draft and copies it again", async () => {
   const { data } = await (
     await create({
       signers: [
@@ -1598,7 +1598,7 @@ test("PATCH refuses a template that is not active or changed since read (409)", 
   assert.equal(ok.status, 200);
 });
 
-// As CodeCash: a finished draft goes straight to signing, no review round (agreed 2026-12-04).
+// A finished draft goes straight to signing, no review round (agreed 2026-12-04).
 /** A ready draft whose terms name the supplier, as the web sends them before signing. */
 const namedDraft = async () => {
   const { data } = await (

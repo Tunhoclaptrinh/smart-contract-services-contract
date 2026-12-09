@@ -403,7 +403,7 @@ export class ContractsService {
   /** GET /contracts: the contracts the caller may see (BR-A01), filtered and paged. */
   /**
    * GET /contracts: the contracts the caller sees (BR-A01) through the shared list engine
-   * (`runList`, as the CodeCash list): search, filters, sort, page, and the facets that count
+   * (`runList`): search, filters, sort, page, and the facets that count
    * the states, companies and types for the list's tiles, tabs and filters.
    */
   async list(actor: Actor, query: ListContractsDto) {

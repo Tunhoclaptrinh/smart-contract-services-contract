@@ -78,7 +78,7 @@ const EVIDENCE_CODE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const DECIMAL = /^\d{1,7}(?:[.,]\d{1,2})?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The most appendices a contract carries (CodeCash `MAX_APPENDICES`). */
+/** The most appendices a contract carries (BR-A11). */
 export const MAX_APPENDICES = 20;
 /** The largest contract file signing stores (signing `DOCUMENT_MAX_BYTES`, BR-A11). */
 export const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
@@ -180,7 +180,7 @@ export class CreateContractDto extends ContractTermsDto {
 export class UpdateContractDto extends ContractTermsDto {
   @IsInt() @Min(1) version!: number;
   /**
-   * Another active template for the draft, as CodeCash let the drafter switch it: its signing
+   * Another active template the drafter switches the draft to: its signing
    * order, rule set and text are copied again. `templateVersion` is the version the caller read.
    */
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) templateId?: string;
@@ -223,7 +223,7 @@ export const CONTRACT_SORTS = [
 ] as const;
 
 /**
- * GET /contracts: the shared list query of the chassis (`runList`, as the CodeCash list): page,
+ * GET /contracts: the shared list query of the chassis (`runList`): page,
  * search, `filters` as JSON (`{"type":["SERVICES"]}`), sort. `status` and `pageSize` stay for
  * the callers written before.
  */

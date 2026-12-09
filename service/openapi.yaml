@@ -968,7 +968,7 @@ paths:
       summary: Contracts the caller is a member of
       description: >
         Only contracts the caller is a member of; a supplier sees a contract once it has been sent
-        for review (BR-A01). The shared list query of the chassis (`runList`, as the CodeCash list):
+        for review (BR-A01). The shared list query of the chassis (`runList`):
         `filters` is JSON, a field to the values accepted (`{"type":["SERVICES"],"yourTurn":[true]}`;
         fields contract, buyer, supplier, type, policy, status, yourTurn); `facets` counts the
         caller's contracts per value of buyer, supplier, type, policy, status and yourTurn. `status`
@@ -1076,9 +1076,8 @@ paths:
       tags: [contracts]
       summary: The typeset sample of a draft as a PDF (buyer side, `contracts:draft-write`)
       description: >
-        For the preview beside the drafting form, as CodeCash `POST /contract-samples`: the same
-        texts and layout (Nghị định 30/2020/NĐ-CP), drawn with pdfkit instead of DOCX and
-        LibreOffice. Every field is optional; what is missing shows a placeholder. Without
+        For the preview beside the drafting form: the sample texts laid out per Nghị định
+        30/2020/NĐ-CP, drawn with pdfkit. Every field is optional; what is missing shows a placeholder. Without
         `milestones` the milestones are cut from the type's milestone template (`workflowId`, else
         the default), as a new draft would get them. Nothing is stored.
       requestBody:
@@ -1361,8 +1360,7 @@ paths:
         and 422 REQUIRED at `supplierName` when the terms do not name the supplier, since no
         CONFIRM records it; 422 DEVIATION_APPROVAL_REQUIRED at `deviationApproval` when a term
         is beyond the buyer's playbook fallback and no legal reviewer approved it (POST
-        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round, as
-        CodeCash; the supplier sees the contract and signs or refuses at
+        /contracts/{id}/deviation-review); the buyer's name comes from the caller's token; no review round; the supplier sees the contract and signs or refuses at
         their signing turn); REOPEN AGREED → DRAFT (buyer, before a signing session holds it;
         hidden from the supplier again);
         SUBMIT_REVIEW DRAFT|CHANGES_REQUESTED → IN_REVIEW (buyer; checks BR-A03…A07);

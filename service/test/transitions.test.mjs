@@ -10,7 +10,7 @@ import {
 } from "../dist/contracts/transitions.js";
 
 // PHAN_TICH_THIET_KE.md §5.1, written out by hand so a change of the table is noticed; the
-// direct path to signing (SEND_TO_SIGN, REOPEN) follows CodeCash (agreed 2026-12-04, SERVICE.md).
+// direct path to signing (SEND_TO_SIGN, REOPEN) (agreed 2026-12-04, SERVICE.md).
 const ALLOWED = new Set([
   "DRAFT SEND_TO_SIGN",
   "CHANGES_REQUESTED SEND_TO_SIGN",

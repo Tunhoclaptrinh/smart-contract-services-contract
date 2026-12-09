@@ -115,7 +115,7 @@ test("the contract's late penalty is copied to every milestone, with its own fla
   assert.equal(second.latePenalty, false);
 });
 
-test("each milestone carries the terms the engine evaluates, derived as CodeCash does", () => {
+test("each milestone carries the terms the engine evaluates, derived from the contract", () => {
   const rows = (approvalPolicy) =>
     toPackageTerms(
       row({
