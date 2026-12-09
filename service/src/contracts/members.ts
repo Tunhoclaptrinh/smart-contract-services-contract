@@ -99,8 +99,8 @@ export function memberProblems(
 /**
  * BR-A06: every document type belongs to exactly one party, so a member only submits documents of
  * their own party (`EVENT_SIDE`); every milestone has at least one person carrying it out, and
- * each party with documents on it has someone carrying it out (a delivery is the supplier's work,
- * as CodeCash's `AUTHORITY` holds; a UAT with an invoice needs both): else nobody may submit part of
+ * each party with documents on it has someone carrying it out (a delivery is the supplier's work;
+ * a UAT with an invoice needs both): else nobody may submit part of
  * the milestone's evidence and it stays stuck. A milestone without documents goes to either party.
  */
 export function executorProblems(

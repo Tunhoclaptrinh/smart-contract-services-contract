@@ -43,7 +43,7 @@ interface Move {
 
 export const TRANSITIONS: Record<Action, Move> = {
   /**
-   * As CodeCash: the drafter sends a finished draft straight to signing, with no review round;
+   * The drafter sends a finished draft straight to signing, with no review round;
    * the supplier signs or refuses at their turn (signing's step rejection).
    */
   SEND_TO_SIGN: {
@@ -51,7 +51,7 @@ export const TRANSITIONS: Record<Action, Move> = {
     to: "AGREED",
     by: "BUYER",
   },
-  /** Back to a draft before any signing session holds it, as CodeCash's cancelled signing. */
+  /** Back to a draft before any signing session holds it (signing cancelled). */
   REOPEN: { from: ["AGREED"], to: "DRAFT", by: "BUYER" },
   SUBMIT_REVIEW: {
     from: ["DRAFT", "CHANGES_REQUESTED"],

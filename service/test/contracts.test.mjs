@@ -2,44 +2,24 @@
 // visibility, BR-A05 legal cap, signers, optimistic versions and milestone cutting.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { signActorToken } from "../../packages/nest-common/dist/index.js";
+import { startService, stopService } from "./helpers/service.mjs";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataDir = mkdtempSync(join(tmpdir(), "contract-drafts-"));
-const port = 3600 + Math.floor(Math.random() * 300);
-const base = `http://127.0.0.1:${port}/api/v1`;
+let base;
 let child;
 
 before(async () => {
-  child = spawn(process.execPath, ["service/dist/main.js"], {
-    cwd: root,
-    env: {
-      ...process.env,
-      STORAGE_DRIVER: "file",
-      DATA_DIR: dataDir,
-      API_PORT: String(port),
-      NODE_ENV: "development",
-      SIGNING_CONTRACT_KEY: "test-signing-contract-key-00000000001",
-    },
-    stdio: "ignore",
-  });
-  for (let i = 0; i < 80; i++) {
-    const ok = await fetch(`${base}/health`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (ok) return;
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  throw new Error("contract did not start");
+  ({ child, base } = await startService({
+    DATA_DIR: dataDir,
+    SIGNING_CONTRACT_KEY: "test-signing-contract-key-00000000001",
+  }));
 });
-after(() => {
-  child.kill();
+after(async () => {
+  await stopService(child);
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -258,6 +238,45 @@ test("only buyer drafters create: a supplier gets 403", async () => {
   const res = await create({}, supplier);
   assert.equal(res.status, 403);
   assert.equal((await res.json()).code, "PERMISSION_DENIED");
+});
+
+test("a versioned contract answers with its version in ETag and X-Resource-Version", async () => {
+  const res = await create();
+  const { data } = await res.clone().json();
+  assert.equal(res.headers.get("x-resource-version"), "1");
+  assert.equal(res.headers.get("etag"), `W/"${data.id}:1"`);
+  const edited = await call("PATCH", `/contracts/${data.id}`, owner, {
+    version: 1,
+    title: "Đổi tên để tăng version",
+  });
+  assert.equal(edited.headers.get("x-resource-version"), "2");
+  // A list names many records: no version header.
+  const list = await call("GET", "/contracts?limit=1", owner);
+  assert.equal(list.headers.get("x-resource-version"), null);
+});
+
+test("PATCH honours If-Match: the ETag kept must name the version sent (412 otherwise)", async () => {
+  const res = await create();
+  const etag = res.headers.get("etag");
+  const { data } = await res.json();
+  const patch = (headers, version) =>
+    fetch(`${base}/contracts/${data.id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${owner}`,
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({ version, title: `Sửa ${version}` }),
+    });
+  const stale = await patch({ "if-match": etag }, 2);
+  assert.equal(stale.status, 412);
+  assert.equal((await stale.json()).code, "IF_MATCH_MISMATCH");
+  const ok = await patch({ "if-match": etag }, 1);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("x-resource-version"), "2");
+  const other = await patch({ "if-match": 'W/"OTHER-ID:2"' }, 2);
+  assert.equal(other.status, 412, "an ETag of another contract never matches");
 });
 
 test("malformed bodies are 400 with the field, unknown fields refused", async () => {
@@ -1009,6 +1028,33 @@ test("CANCEL keeps the reason; a stale version 409; a cancelled contract stays c
   assert.equal((await again.json()).code, "INVALID_TRANSITION");
 });
 
+// CANCEL is the buyer's (transitions.ts): the supplier and a buyer member without draft rights
+// are refused; from AGREED, before any signing session, the buyer may still cancel.
+test("CANCEL: the supplier and the finance approver get 403; an agreed contract may be cancelled", async () => {
+  const withFinance = [
+    ...team(),
+    { userId: "u-finance", party: "BUYER", duties: [] },
+  ];
+  const data = await readyDraft(withFinance);
+  const byFinance = await move(data.id, finance, "CANCEL", 2);
+  assert.equal(byFinance.status, 403);
+  assert.equal((await byFinance.json()).code, "PERMISSION_DENIED");
+
+  // The supplier sees the draft once it is sent for review.
+  assert.equal((await move(data.id, owner, "SUBMIT_REVIEW", 2)).status, 200);
+  const bySupplier = await move(data.id, supplier, "CANCEL", 2);
+  assert.equal(bySupplier.status, 403);
+  assert.equal((await bySupplier.json()).code, "PERMISSION_DENIED");
+  const unchanged = await call("GET", `/contracts/${data.id}`, owner);
+  assert.equal((await unchanged.json()).data.state, "IN_REVIEW");
+
+  assert.equal((await move(data.id, owner, "CONFIRM", 2)).status, 200);
+  assert.equal((await move(data.id, supplier, "CONFIRM", 2)).status, 200);
+  const res = await move(data.id, owner, "CANCEL", 2, "Hết ngân sách");
+  assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+  assert.equal((await res.json()).data.state, "CANCELLED");
+});
+
 test("REQUEST_CHANGES: the supplier with a reason; the buyer edits and sends again", async () => {
   const data = await readyDraft();
   await move(data.id, owner, "SUBMIT_REVIEW", 2);
@@ -1090,7 +1136,10 @@ test("signing locks, unlocks and activates an agreed contract; others may not", 
   const withFinance = [
     ...team(),
     { userId: "u-finance", party: "BUYER", duties: [] },
+    { userId: "u-audit", party: "BUYER", duties: [] },
   ];
+  // A member without signing:sign or signing:cancel, and a person outside the contract.
+  const auditor = actor("u-audit", "ADMIN_AUDITOR", "B010");
   const data = await readyDraft(withFinance);
   await move(data.id, owner, "SUBMIT_REVIEW", 2);
   const early = await move(data.id, owner, "LOCK", 2);
@@ -1106,6 +1155,10 @@ test("signing locks, unlocks and activates an agreed contract; others may not", 
     ["ACTIVATE", "ACTIVE"],
   ];
   for (const [action, state] of steps) {
+    const denied = await move(data.id, auditor, action, 2);
+    assert.equal(denied.status, 403, `auditor ${action}`);
+    assert.equal((await denied.json()).code, "PERMISSION_DENIED");
+    assert.equal((await move(data.id, stranger, action, 2)).status, 404);
     const res = await move(data.id, owner, action, 2);
     assert.equal(res.status, 200, action);
     assert.equal((await res.json()).data.state, state);
@@ -1117,6 +1170,7 @@ test("signing locks, unlocks and activates an agreed contract; others may not", 
 
   const cancel = await move(data.id, owner, "CANCEL", 2);
   assert.equal(cancel.status, 409, "an active contract is not cancelled");
+  assert.equal((await cancel.json()).code, "INVALID_TRANSITION");
 });
 
 test("LOCK needs a member who signs or runs the session", async () => {
@@ -1140,15 +1194,17 @@ test("LOCK needs a member who signs or runs the session", async () => {
 
 test("BR-A01: a draft cancelled before review stays hidden from the supplier", async () => {
   const data = await readyDraft();
-  await move(data.id, owner, "CANCEL", 2, "Không cần nữa");
+  const cancelled = await move(data.id, owner, "CANCEL", 2, "Không cần nữa");
+  assert.equal(cancelled.status, 200);
+  assert.equal((await cancelled.json()).data.state, "CANCELLED");
   assert.equal(
     (await call("GET", `/contracts/${data.id}`, supplier)).status,
     404,
   );
   // Once sent for review, the supplier keeps seeing it even after a cancel.
   const sent = await readyDraft();
-  await move(sent.id, owner, "SUBMIT_REVIEW", 2);
-  await move(sent.id, owner, "CANCEL", 2);
+  assert.equal((await move(sent.id, owner, "SUBMIT_REVIEW", 2)).status, 200);
+  assert.equal((await move(sent.id, owner, "CANCEL", 2)).status, 200);
   const res = await call("GET", `/contracts/${sent.id}`, supplier);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).data.state, "CANCELLED");
@@ -1497,7 +1553,7 @@ test("PATCH refuses a file that is not PDF or DOCX, and too many appendices", as
   assert.equal(tooMany.status, 400);
 });
 
-test("PATCH switches the template of a draft, as CodeCash let the drafter, and copies it again", async () => {
+test("PATCH switches the template of a draft and copies it again", async () => {
   const { data } = await (
     await create({
       signers: [
@@ -1559,7 +1615,7 @@ test("PATCH refuses a template that is not active or changed since read (409)", 
   assert.equal(ok.status, 200);
 });
 
-// As CodeCash: a finished draft goes straight to signing, no review round (agreed 2026-12-04).
+// A finished draft goes straight to signing, no review round (agreed 2026-12-04).
 /** A ready draft whose terms name the supplier, as the web sends them before signing. */
 const namedDraft = async () => {
   const { data } = await (
@@ -1620,6 +1676,31 @@ test("SEND_TO_SIGN checks the draft like SUBMIT_REVIEW, and needs the supplier's
   );
 });
 
+// BR-A07 by role over HTTP: under one-person approval the contract owner carries out milestone 1,
+// so nobody else would approve it; SEND_TO_SIGN runs the review checks and refuses it.
+test("SEND_TO_SIGN refuses a draft whose only approver carries out a milestone (SELF_APPROVAL)", async () => {
+  const { data } = await (
+    await create({ signers, supplierName: "Phú Minh Technology JSC" })
+  ).json();
+  assert.equal(data.approvalPolicy, "SINGLE_BUYER_APPROVAL");
+  const members = team();
+  members[0].duties = [duty(1, "EXECUTOR"), duty(2, "APPROVER")];
+  members[1].duties = [duty(3, "EXECUTOR")];
+  members[1].eventTypes = ["ACCEPTANCE"];
+  members[0].eventTypes = ["CONTRACT_SIGNED"];
+  const put = await call("PUT", `/contracts/${data.id}/members`, owner, {
+    version: 1,
+    members,
+  });
+  assert.equal(put.status, 200, JSON.stringify(await put.clone().json()));
+  const res = await move(data.id, owner, "SEND_TO_SIGN", 2);
+  assert.equal(res.status, 422, JSON.stringify(await res.clone().json()));
+  assert.deepEqual((await res.json()).errors, [
+    { field: "milestones.0", code: "SELF_APPROVAL" },
+  ]);
+  assert.deepEqual(outboxOf(data.id), []);
+});
+
 test("REOPEN: the buyer takes an agreed contract back to a draft, hidden from the supplier", async () => {
   const data = await namedDraft();
   await move(data.id, owner, "SEND_TO_SIGN", 2);
@@ -1638,10 +1719,15 @@ test("REOPEN: the buyer takes an agreed contract back to a draft, hidden from th
   });
   assert.equal(edit.status, 200, "the terms may change again");
 
-  await move(data.id, owner, "SEND_TO_SIGN", 3);
-  await move(data.id, owner, "LOCK", 3);
+  const resent = await move(data.id, owner, "SEND_TO_SIGN", 3);
+  assert.equal(resent.status, 200, JSON.stringify(await resent.clone().json()));
+  const lock = await move(data.id, owner, "LOCK", 3);
+  assert.equal(lock.status, 200);
   const signing = await move(data.id, owner, "REOPEN", 3);
   assert.equal(signing.status, 409, "not while a session holds it");
+  assert.equal((await signing.json()).code, "INVALID_TRANSITION");
+  const held = await call("GET", `/contracts/${data.id}`, owner);
+  assert.equal((await held.json()).data.state, "SIGNING");
 });
 
 test("above 1 billion VND a draft needs two approvers on each payment", async () => {

@@ -59,6 +59,28 @@ test("the last CONFIRM publishes contract.agreed", () => {
   });
 });
 
+// SEND_TO_SIGN skips the review round: from DRAFT or CHANGES_REQUESTED straight to AGREED.
+test("SEND_TO_SIGN publishes contract.agreed", () => {
+  for (const from of ["DRAFT", "CHANGES_REQUESTED"]) {
+    const events = transitionEvents(row("AGREED"), from, owner);
+    assert.deepEqual(
+      events.map((e) => e.type),
+      ["contract.agreed"],
+      from,
+    );
+    assert.ok(isEventEnvelope(events[0]));
+    assert.deepEqual(events[0].data, {
+      contractId: "B010-2026-0001",
+      recipientIds: ["u-buyer", "u-supplier"],
+    });
+  }
+});
+
+// REOPEN takes an agreed contract back to a draft before any session: no news for anyone.
+test("REOPEN publishes nothing", () => {
+  assert.deepEqual(transitionEvents(row("DRAFT"), "AGREED", owner), []);
+});
+
 test("other steps publish nothing", () => {
   const silent = [
     ["IN_REVIEW", "IN_REVIEW"], // the first CONFIRM

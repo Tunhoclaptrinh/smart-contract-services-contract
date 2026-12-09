@@ -116,3 +116,104 @@ test("no approver is needed when the policy or every milestone waives approval",
   }));
   assert.deepEqual(reviewProblems(waived), {});
 });
+
+test("BR-A07 by role: the only approver of a milestone may not also carry it out", () => {
+  // One approver, the contract owner, who carries out milestone 1: they would approve it alone.
+  const single = { ...ready(), approvalPolicy: "SINGLE_BUYER_APPROVAL" };
+  single.members[0].role = "CONTRACT_OWNER";
+  assert.deepEqual(reviewProblems(single), { "milestones.0": "SELF_APPROVAL" });
+
+  // Another buyer member carries it out instead: the owner only approves.
+  single.members[0].duties = [];
+  single.members.push({
+    userId: "u-clerk",
+    party: "BUYER",
+    duties: [{ sequence: 1, duty: "EXECUTOR" }],
+  });
+  assert.deepEqual(reviewProblems(single), {});
+
+  // Two approving roles: the owner may carry it out, a second person approves it too.
+  const dual = { ...ready(), approvalPolicy: "DUAL_APPROVAL" };
+  dual.members[0].role = "CONTRACT_OWNER";
+  dual.members.push({
+    userId: "u-level2",
+    party: "BUYER",
+    role: "SECONDARY_APPROVER",
+    duties: [],
+  });
+  assert.deepEqual(reviewProblems(dual), {});
+  // Unless that second approver carries it out as well.
+  dual.members[2].duties = [{ sequence: 1, duty: "EXECUTOR" }];
+  assert.deepEqual(reviewProblems(dual), { "milestones.0": "SELF_APPROVAL" });
+});
+
+// Five signers, each a member of their party: only the count is wrong.
+test("a draft with five signers is refused on the count", () => {
+  const draft = ready();
+  for (const n of [1, 2, 3])
+    draft.members.push({ userId: `u-extra${n}`, party: "BUYER", duties: [] });
+  draft.signers.push(
+    ...[1, 2, 3].map((n) => ({ party: "BUYER", userId: `u-extra${n}` })),
+  );
+  assert.equal(draft.signers.length, 5);
+  assert.deepEqual(reviewProblems(draft), { signers: "SIGNER_COUNT" });
+});
+
+// A draft under one-person approval where the owner only approves and a clerk carries out stage 1.
+const singleOwner = () => {
+  const draft = { ...ready(), approvalPolicy: "SINGLE_BUYER_APPROVAL" };
+  draft.members[0].role = "CONTRACT_OWNER";
+  draft.members[0].duties = [];
+  draft.members.push({
+    userId: "u-clerk",
+    party: "BUYER",
+    duties: [{ sequence: 1, duty: "EXECUTOR" }],
+  });
+  return draft;
+};
+
+// The tier rule runs inside the review: above 1 billion one approver is too weak.
+test("the approval tier of the value is checked when the draft is sent", () => {
+  const draft = singleOwner();
+  draft.valueVnd = "1000000000";
+  assert.deepEqual(reviewProblems(draft), {});
+  draft.valueVnd = "1500000000";
+  assert.deepEqual(reviewProblems(draft), {
+    approvalPolicy: "APPROVAL_POLICY_TOO_WEAK",
+  });
+  // The administrator's tiers replace the defaults.
+  draft.approvalTiers = [
+    { aboveVnd: "0", policies: ["SINGLE_BUYER_APPROVAL"] },
+    { aboveVnd: "2000000000", policies: ["DUAL_APPROVAL"] },
+  ];
+  assert.deepEqual(reviewProblems(draft), {});
+  draft.valueVnd = "2000000001";
+  assert.deepEqual(reviewProblems(draft), {
+    approvalPolicy: "APPROVAL_POLICY_TOO_WEAK",
+  });
+});
+
+// The finance approver carrying out a milestone is fine while the owner approves it too;
+// once both approving roles carry it out, nobody else approves it.
+test("BR-A07 by role under FINANCE_PLUS_OWNER", () => {
+  const draft = singleOwner();
+  draft.approvalPolicy = "FINANCE_PLUS_OWNER";
+  draft.members[2].role = "FINANCE_APPROVER";
+  assert.deepEqual(reviewProblems(draft), {});
+  draft.members[0].duties = [{ sequence: 1, duty: "EXECUTOR" }];
+  assert.deepEqual(reviewProblems(draft), { "milestones.0": "SELF_APPROVAL" });
+});
+
+// The problem is keyed by the index of the milestone the owner carries out.
+test("self-approval on the second milestone is reported at milestones.1", () => {
+  const draft = singleOwner();
+  draft.members[0].duties = [{ sequence: 2, duty: "EXECUTOR" }];
+  assert.deepEqual(reviewProblems(draft), { "milestones.1": "SELF_APPROVAL" });
+});
+
+// The owner carries out stage 1 but nobody holds FINANCE_APPROVER: the missing role is said once.
+test("SELF_APPROVAL is not reported while an approving role is missing", () => {
+  const draft = { ...ready(), approvalPolicy: "FINANCE_PLUS_OWNER" };
+  draft.members[0].role = "CONTRACT_OWNER";
+  assert.deepEqual(reviewProblems(draft), { members: "APPROVAL_ROLE_MISSING" });
+});

@@ -7,7 +7,8 @@ import {
   type EventEnvelope,
   type RecordEntity,
 } from "@sc/nest-common";
-import { CONTRACT_DRAFTS, type PendingSupplier } from "./contracts.service";
+import { CONTRACT_DRAFTS } from "./contracts.service";
+import type { PendingSupplier } from "./draft-rules";
 
 /** Event identity publishes when a company signs itself up (POST /auth/register). */
 export const ORGANIZATION_REGISTERED = "organization.registered";
