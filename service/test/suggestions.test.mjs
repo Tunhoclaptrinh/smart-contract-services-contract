@@ -28,7 +28,9 @@ const claude = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
       JSON.stringify(
-        req.url.includes("/chat/completions") ? completion(reply) : reply,
+        req.url.includes("/chat/completions")
+          ? completion(reply, lastRequest.body.model)
+          : reply,
       ),
     );
   });
@@ -45,11 +47,11 @@ const message = (answer, stop_reason = "end_turn") => ({
 });
 
 /** The same answer as OpenAI's chat completions return it. */
-const completion = (claude) => ({
+const completion = (claude, requestedModel) => ({
   id: "chatcmpl-test",
   object: "chat.completion",
   created: 0,
-  model: "gpt-4.1-2025-04-14",
+  model: requestedModel === "gpt-4.1" ? "gpt-4.1-2025-04-14" : requestedModel,
   choices: [
     {
       index: 0,
@@ -72,6 +74,7 @@ async function start(env) {
     ANTHROPIC_API_KEY: "",
     ANTHROPIC_AUTH_TOKEN: "",
     OPENAI_API_KEY: "",
+    MILESTONE_READER_MODEL: "",
     DATA_DIR: dataDir,
     MILESTONE_READER_CALLS: "1000",
     ...env,
@@ -89,6 +92,7 @@ const slow = createServer((req) => {
 let withReader;
 let withoutReader;
 let withOpenAI;
+let withReasoningOpenAI;
 let withSmallQuota;
 let withSlowModel;
 before(async () => {
@@ -96,22 +100,33 @@ before(async () => {
   await new Promise((done) => slow.listen(0, "127.0.0.1", done));
   const stand_in = `http://127.0.0.1:${claude.address().port}`;
   const slow_in = `http://127.0.0.1:${slow.address().port}`;
-  [withReader, withoutReader, withOpenAI, withSmallQuota, withSlowModel] =
-    await Promise.all([
-      start({ ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: stand_in }),
-      start({}),
-      start({ OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: `${stand_in}/v1` }),
-      start({
-        OPENAI_API_KEY: "test-key",
-        OPENAI_BASE_URL: `${stand_in}/v1`,
-        MILESTONE_READER_CALLS: "2",
-      }),
-      start({
-        OPENAI_API_KEY: "test-key",
-        OPENAI_BASE_URL: `${slow_in}/v1`,
-        MILESTONE_READER_TIMEOUT_MS: "300",
-      }),
-    ]);
+  [
+    withReader,
+    withoutReader,
+    withOpenAI,
+    withReasoningOpenAI,
+    withSmallQuota,
+    withSlowModel,
+  ] = await Promise.all([
+    start({ ANTHROPIC_API_KEY: "test-key", ANTHROPIC_BASE_URL: stand_in }),
+    start({}),
+    start({ OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: `${stand_in}/v1` }),
+    start({
+      OPENAI_API_KEY: "test-key",
+      OPENAI_BASE_URL: `${stand_in}/v1`,
+      MILESTONE_READER_MODEL: "gpt-6.3-astra",
+    }),
+    start({
+      OPENAI_API_KEY: "test-key",
+      OPENAI_BASE_URL: `${stand_in}/v1`,
+      MILESTONE_READER_CALLS: "2",
+    }),
+    start({
+      OPENAI_API_KEY: "test-key",
+      OPENAI_BASE_URL: `${slow_in}/v1`,
+      MILESTONE_READER_TIMEOUT_MS: "300",
+    }),
+  ]);
 });
 after(async () => {
   await Promise.all(children.map(stopService));
@@ -345,8 +360,32 @@ test("reads with OpenAI gpt-4.1 when the service has an OpenAI key, under a stri
   assert.match(lastRequest.url, /\/v1\/chat\/completions$/);
   const sent = lastRequest.body;
   assert.equal(sent.model, "gpt-4.1");
+  assert.equal(sent.temperature, 0);
+  assert.equal("reasoning_effort" in sent, false);
   assert.equal(sent.response_format.json_schema.strict, true);
   assert.equal(sent.messages[0].role, "system");
+});
+
+test("reads with the configured GPT-6 reasoning model without a temperature parameter", async () => {
+  reply = message(ANSWER);
+  const res = await suggest(withReasoningOpenAI, {
+    type: "GOODS_SUPPLY",
+    startDate: "2027-01-01",
+    endDate: "2027-12-31",
+    pages: PAGES,
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()).data;
+  assert.equal(body.model, "gpt-6.3-astra");
+  assert.deepEqual(
+    body.milestones.map((milestone) => milestone.type),
+    ["SIGNING", "OTHER", "ACCEPTANCE"],
+  );
+  assert.match(lastRequest.url, /\/v1\/chat\/completions$/);
+  assert.equal(lastRequest.body.model, "gpt-6.3-astra");
+  assert.equal(lastRequest.body.reasoning_effort, "high");
+  assert.equal("temperature" in lastRequest.body, false);
+  assert.equal(lastRequest.body.response_format.json_schema.strict, true);
 });
 
 test("answers 502 MILESTONE_READER_FAILED when OpenAI refuses, in the shared problem format", async () => {
