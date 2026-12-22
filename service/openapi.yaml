@@ -1116,6 +1116,8 @@ paths:
         the contract's own value converts amounts to shares and its own period bounds the deadlines.
         The model follows the key the service has: `OPENAI_API_KEY` (default `gpt-4.1`), else
         `ANTHROPIC_API_KEY` (default `claude-opus-5-5`); `MILESTONE_READER_MODEL` overrides it.
+        GPT-6 model overrides use high reasoning effort and omit the temperature parameter;
+        the default GPT-4.1 configuration is unchanged.
       requestBody:
         required: true
         content:

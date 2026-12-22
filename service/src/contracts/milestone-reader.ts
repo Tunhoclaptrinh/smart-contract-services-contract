@@ -468,7 +468,10 @@ async function askOpenAI(
 ): Promise<Proposal> {
   const response = await new OpenAI(readerTimeout()).chat.completions.create({
     model,
-    temperature: 0,
+    // Reasoning calls omit temperature; the existing GPT-4.1 path keeps its sampling setting.
+    ...(model.startsWith("gpt-6")
+      ? { reasoning_effort: "high" as const }
+      : { temperature: 0 }),
     messages: [
       { role: "system", content: SYSTEM },
       { role: "user", content: user },

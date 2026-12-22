@@ -1,5 +1,9 @@
 # Changelog — contract
 
+## 2026-12-22
+
+- **fix(contract): support GPT-6 model overrides in the contract reader** — `MILESTONE_READER_MODEL=gpt-6.3-astra` uses high reasoning effort and omits `temperature`; the GPT-4.1 default and strict JSON schema are preserved. HTTP tests cover both request formats with a stand-in provider.
+
 ## 2026-12-09
 
 - **fix(contract): only signing activates or unlocks a contract** — `POST /contracts/{id}/transitions` từ chối `ACTIVATE`, `UNLOCK` (403 `SIGNING_ACTION_FORBIDDEN`): trước đây bất kỳ thành viên có `signing:sign` (chủ hợp đồng, nhà cung cấp) gửi được `ACTIVATE` và hợp đồng thành `ACTIVE` khi chưa ai ký; hai hành động này chỉ còn qua `/internal/signing/contracts/{id}/transitions` (`x-signing-key`). `LOCK` chỉ nhận người có tên trong danh sách ký hoặc người bên mua có `signing:cancel`, không còn mọi thành viên có quyền ký
